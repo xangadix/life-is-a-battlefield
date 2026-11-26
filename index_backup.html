@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Game of Battle Life</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font-family: ui-monospace, Menlo, monospace; color: #ddd; }
+  canvas { display: block; }
+  .hud { position: absolute; top: 0; width: 27.6%; box-sizing: border-box; padding: 12px; pointer-events: none; font-size: 12px; line-height: 1.5; }
+  .hud h2 { margin: 0 0 4px; font-size: 16px; letter-spacing: 1px; }
+  #hud1 { left: 0; } #hud1 h2 { color: #ff3b3b; }
+  #hud2 { right: 0; text-align: right; } #hud2 h2 { color: #39ff5a; }
+  .bar { height: 6px; background: #222; margin-top: 4px; }
+  .bar > div { height: 100%; }
+  #ink1 > div { background: #ff3b3b; } #ink2 > div { background: #39ff5a; }
+  #center { position: absolute; left: 27.6%; width: 44.7%; top: 0; text-align: center; padding: 8px; box-sizing: border-box; pointer-events: none; font-size: 12px; }
+  .brush { display: block; margin-top: 8px; pointer-events: auto; }
+  .brush input { width: 100%; }
+  .lib { display: block; margin-top: 8px; pointer-events: auto; }
+  .lib select { width: 100%; margin: 2px 0; background: #111; color: #ddd; border: 1px solid #444; font: inherit; }
+  .lib button { width: 100%; background: #111; color: #ddd; border: 1px solid #444; font: inherit; cursor: pointer; }
+  #brush1 { accent-color: #ff3b3b; } #brush2 { accent-color: #39ff5a; }
+  #balance { height: 8px; margin: 6px auto 0; width: 60%; display: flex; background: #222; }
+  #balance .r { background: #ff3b3b; } #balance .g { background: #39ff5a; }
+  .help { position: absolute; bottom: 0; width: 27.6%; box-sizing: border-box; padding: 12px; font-size: 11px; color: #888; pointer-events: none; }
+  #help1 { left: 0; } #help2 { right: 0; text-align: right; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<div class="hud" id="hud1"><h2>PLAYER 1</h2>cells: <span id="c1">0</span><br>kills: <span id="k1">0</span><br>ink: <span id="i1">0</span><div class="bar" id="ink1"><div></div></div><label class="brush">brush <span id="bs1">1</span><input type="range" id="brush1" min="1" max="9" value="1"></label><label class="lib">library <select id="pat1"></select><button id="rot1">rotate</button></label></div>
+<div class="hud" id="hud2"><h2>PLAYER 2</h2>cells: <span id="c2">0</span><br>kills: <span id="k2">0</span><br>ink: <span id="i2">0</span><div class="bar" id="ink2"><div></div></div><label class="brush">brush <span id="bs2">1</span><input type="range" id="brush2" min="1" max="9" value="1"></label><label class="lib">library <select id="pat2"></select><button id="rot2">rotate</button></label></div>
+<div id="center">GAME OF BATTLE LIFE — gen <span id="gen">0</span> — <span id="state">running</span> — <span id="spd"></span> gen/s
+  <div id="balance"><div class="r"></div><div class="g"></div></div></div>
+<div class="help" id="help1">click/drag: place cells<br>right-click: erase own<br>WASD or drag on map: move<br>Q: rotate pattern<br>scroll: zoom</div>
+<div class="help" id="help2">click/drag: place cells<br>right-click: erase own<br>arrows or drag on map: move<br>/: rotate pattern<br>scroll: zoom</div>
+
+<script type="module">
+import * as THREE from 'three';
+
+// ---- config ----
+// layout: middle : side = φ  →  [27.6% | 44.7% | 27.6%]
+const SIDE = 1 / (2 + (1 + Math.sqrt(5)) / 2); // ≈ 0.276
+// battlefield: 512 cells high, width matches the middle panel shape at load so the whole map fits 100% high
+const H = 512;
+const W = Math.max(256, Math.round(H * (innerWidth * (1 - 2 * SIDE)) / innerHeight));
+const ZOOM_MIN = 12, ZOOM_MAX = 160; // zone width in cells (zoom range)
+const INK_MAX = 300, INK_REGEN = 0.6; // ink per generation
+const COLORS = [[0,0,0], [255,59,59], [57,255,90]]; // empty, P1 red, P2 green
+const KILL_COLOR = [255,255,255];
+
+// ---- state ----
+let grid = new Uint8Array(W * H), next = new Uint8Array(W * H);
+const killed = new Uint8Array(W * H);   // cells killed in combat last generation (flash)
+const kills = [0, 0, 0];                // kills scored by player 1 / 2
+const players = [null,
+  { zx: 40, zy: 150, zw: 32, zh: 32, ink: INK_MAX, count: 0, pattern: '', rot: 0 },          // left, red
+  { zx: W - 72, zy: 150, zw: 32, zh: 32, ink: INK_MAX, count: 0, pattern: '', rot: 0 }        // right, green
+];
+// zone height follows the side panel's shape so the panel is filled 100% high
+function fitZone(p) {
+  const P = panels(), aspect = P.left.h / P.left.w;
+  p.zw = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, p.zw, H / aspect));
+  p.zh = p.zw * aspect;
+  p.zx = Math.max(0, Math.min(W - p.zw, p.zx));
+  p.zy = Math.max(0, Math.min(H - p.zh, p.zy));
+}
+let gen = 0, running = true, gps = 15, acc = 0;
+
+// ---- pattern library (RLE). Oriented so they travel / shoot to the right for player 1; mirrored for player 2 ----
+const LIBRARY = {
+  glider:     { name: 'Glider',                rle: 'bo$2bo$3o!' },
+  lwss:       { name: 'Fish (LWSS)', rle: 'bo2bo$o4b$o3bo$4o!', flip: true },
+  copperhead: { name: 'Copperhead (slow ship)', rle: 'b2o2b2o$3b2o$3b2o$obo2bobo$o6bo2$o6bo$b2o2b2o$2b4o2$3b2o$3b2o!', rot: 1 },
+  loafer:     { name: 'Loafer (very slow)',      rle: 'b2o2bob2o$o2bo2b2o$bobo$2bo$8bo$6b3o$5bo$6bo$7b2o!', flip: true },
+  weekender:  { name: 'Weekender',               rle: 'bo12bob$bo12bob$obo10bobo$bo12bob$bo12bob$2bo3b4o3bo2b$6b4o6b$2b4o4b4o2b2$4bo6bo4b$5b2o2b2o!', rot: 1 },
+  dart:       { name: 'Dart',                    rle: '7bo7b$6bobo6b$5bo3bo5b$6b3o6b2$4b2o3b2o4b$2bo3bobo3bo2b$b2o3bobo3b2ob$o5bobo5bo$bob2obobob2obob!', rot: 1 },
+  turtle:     { name: 'Turtle',                  rle: 'b3o7bo$b2o2bob2ob2o$3b3o4bob$bo2bobo3bob$o4bo4bob$o4bo4bob$bo2bobo3bob$3b3o4bob$b2o2bob2ob2o$b3o7bo!', flip: true },
+  spider:     { name: 'Spider (big)',            rle: '9bo7bo9b$3b2obobob2o3b2obobob2o3b$3obob3o9b3obob3o$o3bobo5bobo5bobo3bo$4b2o6bobo6b2o4b$b2o9bobo9b2ob$b2ob2o15b2ob2ob$5bo15bo5b!', rot: 1 },
+  crab:       { name: 'Crab (diagonal)',         rle: '8b2o$7b2o$9bo$11b2o$10bo2$9bo2bo$b2o5b2o$2o5bo$2bo4bobo$4b2o2bo$4b2o!', flip: true },
+  goose:      { name: 'Canada goose (diagonal)', rle: '3o10b$o9b2ob$bo6b3obo$3b2o2b2o4b$4bo8b$8bo4b$4b2o3bo3b$3bobob2o4b$3bobo2bob2ob$2bo4b2o4b$2b2o9b$2b2o!', flip: true },
+  fishgun:    { name: 'Fish gun (LWSS gun, fires sideways)', pts: [[59,2],[58,3],[53,4],[54,4],[57,4],[62,4],[54,5],[56,5],[59,5],[61,5],[62,5],[57,6],[58,6],[46,16],[47,16],[49,16],[53,16],[55,16],[56,16],[46,17],[56,17],[47,18],[48,18],[54,18],[55,18],[44,19],[45,19],[46,19],[49,19],[50,19],[51,19],[52,19],[53,19],[56,19],[57,19],[58,19],[44,20],[47,20],[55,20],[58,20],[45,21],[46,21],[56,21],[57,21],[34,0],[32,1],[33,1],[34,1],[35,1],[33,2],[35,2],[36,2],[31,3],[33,3],[35,3],[36,3],[37,3],[33,4],[35,4],[36,4],[32,5],[33,5],[34,5],[35,5],[34,6],[23,2],[24,2],[21,3],[24,3],[20,4],[20,5],[20,6],[21,7],[24,7],[23,8],[24,8],[46,3],[47,3],[47,4],[12,5],[13,5],[12,6],[11,21],[12,21],[11,22],[8,23],[9,23],[7,24],[8,24],[9,24],[8,25],[9,25],[11,26],[11,27],[12,27],[0,23],[0,24],[1,24],[22,23],[23,23],[24,24],[25,25],[25,26],[25,27],[24,28],[22,29],[23,29],[17,24],[18,24],[16,25],[18,25],[18,26],[51,24],[51,25],[52,25],[52,26],[53,26],[52,27],[53,27],[54,27],[52,28],[53,28],[51,29],[52,29],[51,30],[40,26],[46,26],[47,26],[40,27],[42,27],[46,27],[47,27],[41,28],[43,28],[46,28],[47,28],[41,29],[44,29],[41,30],[43,30],[40,31],[42,31],[40,32],[63,26],[62,27],[63,27]] },
+  spacerake:  { name: 'Space rake (moving glider gun)', rle: '11b2o5b4o$9b2ob2o3bo3bo$9b4o8bo$10b2o5bo2bob2$8bo13b$7b2o8b2o3b$6bo9bo2bo2b$7b5o4bo2bo2b$8b4o3b2ob2o2b$11bo4b2o4b4$18b4o$o2bo13bo3bo$4bo16bo$o3bo12bo2bo$b4o!' },
+  gosper:     { name: 'Gosper glider gun',      rle: '24bo11b$22bobo11b$12b2o6b2o12b2o$11bo3bo4b2o12b2o$2o8bo5bo3b2o14b$2o8bo3bob2o4bobo11b$10bo5bo7bo11b$11bo3bo20b$12b2o!' },
+  simkin:     { name: 'Simkin glider gun',      rle: '2o5b2o$2o5b2o2$4b2o$4b2o5$22b2ob2o$21bo5bo$21bo6bo2b2o$21b3o3bo3b2o$26bo4$20b2o$20bo$21b3o$23bo!', flip: true },
+};
+function parseRLE(r) { // -> [[x, y]] in world orientation (y up)
+  const c = []; let x = 0, y = 0, n = '';
+  for (const ch of r) {
+    if (ch >= '0' && ch <= '9') { n += ch; continue; }
+    const k = n ? +n : 1; n = '';
+    if (ch === 'b') x += k;
+    else if (ch === 'o') { for (let i = 0; i < k; i++) c.push([x + i, -y]); x += k; }
+    else if (ch === '$') { y += k; x = 0; }
+    else if (ch === '!') break;
+  }
+  return c;
+}
+for (const p of Object.values(LIBRARY)) {
+  let c = p.pts ? p.pts.map(([x, y]) => [x, -y]) : parseRLE(p.rle);
+  if (p.flip) c = c.map(([x, y]) => [-x, y]);
+  for (let i = 0; i < (p.rot || 0); i++) c = c.map(([x, y]) => [y, -x]); // 90° clockwise turns
+  p.cells = c;
+}
+// cells of a player's selected pattern, centred on (cx, cy), with rotation + player-2 mirror
+function patternCells(id, cx, cy) {
+  const pl = players[id], pat = LIBRARY[pl.pattern];
+  if (!pat) return null;
+  let c = pat.cells;
+  for (let i = 0; i < pl.rot; i++) c = c.map(([x, y]) => [y, -x]); // clockwise
+  if (id === 2) c = c.map(([x, y]) => [-x, y]);
+  const xs = c.map(a => a[0]), ys = c.map(a => a[1]);
+  const ox = Math.round((Math.min(...xs) + Math.max(...xs)) / 2), oy = Math.round((Math.min(...ys) + Math.max(...ys)) / 2);
+  return c.map(([x, y]) => [cx + x - ox, cy + y - oy]);
+}
+let hover = null; // { id, x, y } pattern preview position
+
+// ---- simulation: Conway B3/S23, two colours (birth takes majority colour) ----
+function step() {
+  let c1 = 0, c2 = 0;
+  for (let y = 0; y < H; y++) {
+    const ym = ((y - 1 + H) % H) * W, y0 = y * W, yp = ((y + 1) % H) * W;
+    for (let x = 0; x < W; x++) {
+      const xm = (x - 1 + W) % W, xp = (x + 1) % W;
+      let n1 = 0, n2 = 0, v;
+      v = grid[ym + xm]; if (v === 1) n1++; else if (v === 2) n2++;
+      v = grid[ym + x ]; if (v === 1) n1++; else if (v === 2) n2++;
+      v = grid[ym + xp]; if (v === 1) n1++; else if (v === 2) n2++;
+      v = grid[y0 + xm]; if (v === 1) n1++; else if (v === 2) n2++;
+      v = grid[y0 + xp]; if (v === 1) n1++; else if (v === 2) n2++;
+      v = grid[yp + xm]; if (v === 1) n1++; else if (v === 2) n2++;
+      v = grid[yp + x ]; if (v === 1) n1++; else if (v === 2) n2++;
+      v = grid[yp + xp]; if (v === 1) n1++; else if (v === 2) n2++;
+      const n = n1 + n2, cur = grid[y0 + x];
+      let out = 0;
+      killed[y0 + x] = 0;
+      if (cur) {
+        // KILL RULE: outnumbered by enemies (and at least 2 touching) -> killed
+        const friends = cur === 1 ? n1 : n2, enemies = cur === 1 ? n2 : n1;
+        if (enemies >= 2 && enemies > friends) { killed[y0 + x] = 1; kills[3 - cur]++; }
+        else out = (n === 2 || n === 3) ? cur : 0;
+      }
+      else if (n === 3) out = n1 > n2 ? 1 : 2;
+      next[y0 + x] = out;
+      if (out === 1) c1++; else if (out === 2) c2++;
+    }
+  }
+  [grid, next] = [next, grid];
+  players[1].count = c1; players[2].count = c2;
+  for (const p of [1, 2]) players[p].ink = Math.min(INK_MAX, players[p].ink + INK_REGEN);
+  gen++;
+}
+
+// ---- rendering ----
+const renderer = new THREE.WebGLRenderer({ antialias: false });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setScissorTest(true);
+document.body.prepend(renderer.domElement);
+
+const pixels = new Uint8Array(W * H * 4);
+const tex = new THREE.DataTexture(pixels, W, H, THREE.RGBAFormat);
+tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter;
+
+const uniforms = {
+  map: { value: tex },
+  grid: { value: 0 },         // grid-line strength (side panels only)
+  dimZone: { value: new THREE.Vector4(-1, -1, -1, -1) }, // dim outside this rect (side panels)
+  zone1: { value: new THREE.Vector4() },
+  zone2: { value: new THREE.Vector4() },
+};
+const mat = new THREE.ShaderMaterial({
+  uniforms,
+  vertexShader: `varying vec2 vWorld; varying vec2 vUv;
+    void main(){ vUv = uv; vWorld = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }`,
+  fragmentShader: `uniform sampler2D map; uniform float grid; uniform vec4 dimZone, zone1, zone2;
+    varying vec2 vWorld; varying vec2 vUv;
+    float edge(vec4 r){ // pixel distance to rect outline (x,y,w,h)
+      vec2 px = fwidth(vWorld);
+      vec2 lo = (vWorld - r.xy) / px, hi = (r.xy + r.zw - vWorld) / px;
+      bool inside = vWorld.x > r.x - px.x*2. && vWorld.x < r.x + r.z + px.x*2. && vWorld.y > r.y - px.y*2. && vWorld.y < r.y + r.w + px.y*2.;
+      float d = min(min(abs(lo.x), abs(hi.x)), min(abs(lo.y), abs(hi.y)));
+      return inside ? 1. - smoothstep(0.5, 1.5, d) : 0.;
+    }
+    void main(){
+      vec3 c = texture2D(map, vUv).rgb + vec3(0.04);
+      if (grid > 0.) {
+        vec2 f = abs(fract(vWorld - 0.5) - 0.5) / fwidth(vWorld);
+        c += vec3(0.08) * grid * (1. - smoothstep(0., 1., min(f.x, f.y)));
+      }
+      if (dimZone.z > 0. && (vWorld.x < dimZone.x || vWorld.x > dimZone.x + dimZone.z || vWorld.y < dimZone.y || vWorld.y > dimZone.y + dimZone.w)) c *= 0.35;
+      c = mix(c, vec3(1., .23, .23), 0.5 * edge(zone1));
+      c = mix(c, vec3(.22, 1., .35), 0.5 * edge(zone2));
+      gl_FragColor = vec4(c, 1.);
+    }`,
+});
+const geo = new THREE.PlaneGeometry(W, H);
+geo.translate(W / 2, H / 2, 0);
+const scene = new THREE.Scene();
+scene.add(new THREE.Mesh(geo, mat));
+const cam = new THREE.OrthographicCamera(0, 1, 1, 0, -10, 10);
+
+function uploadTexture() {
+  for (let i = 0, j = 0; i < W * H; i++, j += 4) {
+    const col = killed[i] ? KILL_COLOR : COLORS[grid[i]];
+    pixels[j] = col[0]; pixels[j + 1] = col[1]; pixels[j + 2] = col[2]; pixels[j + 3] = 255;
+  }
+  const pc = hover && patternCells(hover.id, hover.x, hover.y);
+  if (pc) for (const [x, y] of pc) {
+    if (x < 0 || x >= W || y < 0 || y >= H) continue;
+    const j = (y * W + x) * 4, col = COLORS[hover.id];
+    pixels[j] = col[0] * 0.5 + 40; pixels[j + 1] = col[1] * 0.5 + 40; pixels[j + 2] = col[2] * 0.5 + 40;
+  }
+  tex.needsUpdate = true;
+}
+
+function panels() {
+  const w = innerWidth, h = innerHeight, sw = Math.round(w * SIDE);
+  // side views sit between the controls (top) and the help text (bottom)
+  const top = document.getElementById('hud1').offsetHeight, bot = document.getElementById('help1').offsetHeight;
+  const sh = Math.max(50, h - top - bot);
+  return { left: { x: 0, y: bot, top, w: sw, h: sh }, mid: { x: sw, y: 0, top: 0, w: w - 2 * sw, h }, right: { x: w - sw, y: bot, top, w: sw, h: sh } };
+}
+
+// side panel view: the zone fills the whole panel
+function sideView(p, panel) {
+  const s = panel.w / p.zw;                 // pixels per cell
+  return { s, left: p.zx, right: p.zx + p.zw, top: p.zy + p.zh, bottom: p.zy };
+}
+// middle view: battlefield 100% high, centred horizontally
+function midView(m) {
+  const s = m.h / H, hw = m.w / s / 2;
+  return { s, left: W / 2 - hw, right: W / 2 + hw, top: H, bottom: 0 };
+}
+
+function renderPanel(panel, view, sideOf) {
+  renderer.setViewport(panel.x, panel.y, panel.w, panel.h);
+  renderer.setScissor(panel.x, panel.y, panel.w, panel.h);
+  cam.left = view.left; cam.right = view.right; cam.top = view.top; cam.bottom = view.bottom;
+  cam.updateProjectionMatrix();
+  if (sideOf) {
+    const p = players[sideOf];
+    uniforms.grid.value = view.s > 6 ? 1 : 0;
+    uniforms.dimZone.value.set(p.zx, p.zy, p.zw, p.zh);
+  } else {
+    uniforms.grid.value = 0;
+    uniforms.dimZone.value.set(-1, -1, -1, -1);
+  }
+  renderer.render(scene, cam);
+}
+
+function render() {
+  const P = panels();
+  for (const id of [1, 2]) { const p = players[id]; uniforms['zone' + id].value.set(p.zx, p.zy, p.zw, p.zh); }
+  renderPanel(P.mid, midView(P.mid));
+  renderPanel(P.left, sideView(players[1], P.left), 1);
+  renderPanel(P.right, sideView(players[2], P.right), 2);
+}
+
+// ---- input: paint in side panels ----
+let painting = null; // { player, erase }
+function cellFromMouse(e) {
+  const P = panels();
+  let id = 0, panel;
+  if (e.clientX < P.left.w) { id = 1; panel = P.left; }
+  else if (e.clientX >= P.right.x) { id = 2; panel = P.right; }
+  else return null;
+  const p = players[id], v = sideView(p, panel);
+  if (e.clientY < panel.top || e.clientY >= panel.top + panel.h) return null; // over the controls / help text
+  const x = Math.floor(p.zx + (e.clientX - panel.x) / v.s);
+  const y = Math.floor(p.zy + (panel.top + panel.h - e.clientY) / v.s);
+  return { id, x, y };
+}
+function paint(e) {
+  const c = cellFromMouse(e);
+  if (!c || !painting || c.id !== painting.player) return;
+  const p = players[c.id];
+  if (c.x < 0 || c.x >= W || c.y < 0 || c.y >= H) return;
+  const b = +document.getElementById('brush' + c.id).value, r0 = -Math.floor((b - 1) / 2);
+  for (let dy = r0; dy < r0 + b; dy++) for (let dx = r0; dx < r0 + b; dx++) {
+    const x = c.x + dx, y = c.y + dy;
+    if (x < 0 || x >= W || y < 0 || y >= H) continue;
+    const i = y * W + x;
+    if (painting.erase) { if (grid[i] === c.id) grid[i] = 0; }
+    else if (grid[i] !== c.id && p.ink >= 1) { grid[i] = c.id; p.ink -= 1; }
+  }
+  uploadTexture();
+}
+addEventListener('contextmenu', e => e.preventDefault());
+// middle panel: which zone (if any) is under the mouse, in world coords
+function zoneAtMouse(e) {
+  const P = panels();
+  if (e.clientX < P.mid.x || e.clientX >= P.right.x) return null;
+  const v = midView(P.mid);
+  const wx = v.left + (e.clientX - P.mid.x) / v.s, wy = (P.mid.h - e.clientY) / v.s;
+  for (const id of [2, 1]) {
+    const p = players[id];
+    if (wx >= p.zx && wx <= p.zx + p.zw && wy >= p.zy && wy <= p.zy + p.zh) return { id, wx, wy };
+  }
+  return { id: 0, wx, wy };
+}
+let dragging = null; // { id, ox, oy }
+for (const id of [1, 2]) document.getElementById('brush' + id).addEventListener('input', e => document.getElementById('bs' + id).textContent = e.target.value);
+for (const id of [1, 2]) {
+  const sel = document.getElementById('pat' + id);
+  sel.add(new Option('— brush —', ''));
+  for (const [k, p] of Object.entries(LIBRARY)) sel.add(new Option(p.name, k));
+  sel.addEventListener('change', () => { players[id].pattern = sel.value; sel.blur(); });
+  document.getElementById('rot' + id).addEventListener('click', e => { players[id].rot = (players[id].rot + 1) % 4; e.target.blur(); });
+}
+for (const id of [1, 2]) document.getElementById('brush' + id).addEventListener('change', e => e.target.blur()); // keep arrow keys for moving zones
+addEventListener('pointerdown', e => {
+  if (e.target.closest('.brush, .lib')) return;
+  const z = zoneAtMouse(e);
+  if (z) {
+    if (z.id) { const p = players[z.id]; dragging = { id: z.id, ox: z.wx - p.zx, oy: z.wy - p.zy }; }
+    return;
+  }
+  const c = cellFromMouse(e);
+  if (!c) return;
+  if (e.button === 0 && players[c.id].pattern) { stamp(c); return; }
+  painting = { player: c.id, erase: e.button === 2 };
+  paint(e);
+});
+function stamp(c) {
+  const p = players[c.id], cells = patternCells(c.id, c.x, c.y).filter(([x, y]) => x >= 0 && x < W && y >= 0 && y < H);
+  const cost = cells.filter(([x, y]) => grid[y * W + x] !== c.id).length;
+  if (p.ink < cost) return; // not enough ink for the whole pattern
+  for (const [x, y] of cells) grid[y * W + x] = c.id;
+  p.ink -= cost;
+  uploadTexture();
+}
+addEventListener('pointermove', e => {
+  if (dragging) {
+    const P = panels(), v = midView(P.mid), p = players[dragging.id];
+    p.zx = v.left + (e.clientX - P.mid.x) / v.s - dragging.ox;
+    p.zy = (P.mid.h - e.clientY) / v.s - dragging.oy;
+    fitZone(p);
+  } else if (painting) paint(e);
+  const c = cellFromMouse(e);
+  const h = c && players[c.id].pattern ? c : null;
+  if (JSON.stringify(h) !== JSON.stringify(hover)) { hover = h; uploadTexture(); }
+});
+addEventListener('pointerup', () => { painting = null; dragging = null; });
+
+// zoom: mouse wheel over a side panel (or over a zone on the map) resizes that zone
+addEventListener('wheel', e => {
+  const P = panels();
+  let id = e.clientX < P.left.w ? 1 : e.clientX >= P.right.x ? 2 : (zoneAtMouse(e) || {}).id;
+  if (!id) return;
+  e.preventDefault();
+  const p = players[id], cx = p.zx + p.zw / 2, cy = p.zy + p.zh / 2;
+  p.zw *= Math.exp(e.deltaY * 0.001);   // scroll down = zoom out (bigger square on map)
+  fitZone(p);
+  p.zx = cx - p.zw / 2; p.zy = cy - p.zh / 2;
+  fitZone(p);
+}, { passive: false });
+
+// ---- keyboard ----
+const clampZone = fitZone;
+addEventListener('keydown', e => {
+  const k = e.key, STEP = 4;
+  const moves = {
+    w: [1, 0, 1], s: [1, 0, -1], a: [1, -1, 0], d: [1, 1, 0],
+    ArrowUp: [2, 0, 1], ArrowDown: [2, 0, -1], ArrowLeft: [2, -1, 0], ArrowRight: [2, 1, 0],
+  };
+  const mv = moves[k.length === 1 ? k.toLowerCase() : k];
+  if (mv) { const p = players[mv[0]]; p.zx += mv[1] * STEP; p.zy += mv[2] * STEP; clampZone(p); e.preventDefault(); }
+  else if (k === 'q' || k === 'Q') { players[1].rot = (players[1].rot + 1) % 4; uploadTexture(); }
+  else if (k === '/') { players[2].rot = (players[2].rot + 1) % 4; uploadTexture(); e.preventDefault(); }
+  else if (k === ' ') { running = !running; e.preventDefault(); }
+  else if (k === '[') gps = Math.max(1, gps - 5);
+  else if (k === ']') gps = Math.min(60, gps + 5);
+  else if (k === "c" || k === "C") { grid.fill(0); killed.fill(0); kills[1] = kills[2] = 0; uploadTexture(); }
+});
+
+// ---- HUD ----
+const $ = id => document.getElementById(id);
+function hud() {
+  for (const id of [1, 2]) {
+    const p = players[id];
+    $('c' + id).textContent = p.count;
+    $('k' + id).textContent = kills[id];
+    $('i' + id).textContent = Math.floor(p.ink);
+    $('ink' + id).firstElementChild.style.width = (p.ink / INK_MAX * 100) + '%';
+  }
+  $('gen').textContent = gen;
+  $('state').textContent = running ? 'running' : 'paused (space)';
+  $('spd').textContent = gps;
+  const t = players[1].count + players[2].count || 1;
+  document.querySelector('#balance .r').style.width = (players[1].count / t * 100) + '%';
+  document.querySelector('#balance .g').style.width = (players[2].count / t * 100) + '%';
+}
+
+// ---- loop ----
+function resize() { renderer.setSize(innerWidth, innerHeight); fitZone(players[1]); fitZone(players[2]); }
+addEventListener('resize', resize); resize();
+uploadTexture();
+let last = performance.now();
+renderer.setAnimationLoop(now => {
+  const dt = Math.min(0.25, (now - last) / 1000); last = now;
+  if (running) {
+    acc += dt;
+    let n = 0;
+    while (acc >= 1 / gps && n < 4) { step(); acc -= 1 / gps; n++; }
+    if (n) uploadTexture();
+    if (acc > 1) acc = 0;
+  }
+  render(); hud();
+});
+</script>
+</body>
+</html>

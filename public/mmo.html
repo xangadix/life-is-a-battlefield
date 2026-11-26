@@ -1,0 +1,647 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Massive Multiplayer Life</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/common.css">
+<style>
+  :root { --me: #ddd; }
+  html, body { overflow: hidden; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  #app { position: fixed; inset: 0; display: flex; flex-direction: column; }
+
+  #hud { display: flex; align-items: center; gap: 4px 14px; padding: 8px 12px 6px; padding-top: max(8px, env(safe-area-inset-top)); font-size: 12px; background: #0a0a0a; border-bottom: 2px solid var(--me); flex-wrap: wrap; }
+  #hud a.home { text-decoration: none; color: var(--dim); font-size: 14px; }
+  #hud .title { color: #fff; letter-spacing: .12em; font-weight: bold; }
+  #hud .who { color: var(--me); font-weight: bold; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40vw; }
+  #hud b { color: #fff; }
+  #hud .spacer { margin-right: auto; }
+  #stats { color: var(--dim); }
+  #boardBtn { padding: 2px 10px; }
+  .ink { flex-basis: 100%; height: 5px; background: #222; }
+  #inkbar { height: 100%; width: 0; background: var(--me); transition: width .2s; }
+  body.watching .mine { display: none; }
+
+  #view { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+  #cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #mini { position: absolute; top: 8px; right: 8px; border: 1px solid #555; border-radius: 3px; opacity: .9; touch-action: none; cursor: crosshair; }
+  #board { position: absolute; top: 8px; left: 8px; width: 230px; max-height: calc(100% - 16px); overflow: auto; background: var(--panel); border: 1px solid #333; border-radius: 6px; padding: 8px 10px; font-size: 12px; }
+  #board h3 { margin: 0 0 6px; font-size: 12px; letter-spacing: .15em; color: var(--dim); font-weight: normal; }
+  #board table { width: 100%; border-collapse: collapse; }
+  #board td { padding: 2px 3px; white-space: nowrap; }
+  #board td.n { text-align: right; color: #fff; }
+  #board td.nm { max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
+  #board tr.me td { background: #222; }
+  #board .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; margin-right: 5px; }
+  #board .off { opacity: .45; }
+  #board .hdr td { color: var(--dim); font-size: 10px; }
+  #banner { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); background: #400; border: 1px solid #a33; padding: 6px 12px; border-radius: 6px; font-size: 12px; }
+  #toast { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); background: #222; border: 1px solid #444; padding: 6px 12px; border-radius: 6px; opacity: 0; transition: opacity .2s; pointer-events: none; white-space: nowrap; font-size: 13px; }
+  #toast.show { opacity: 1; }
+  #status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; color: #ccc; text-shadow: 0 2px 8px #000; }
+
+  footer { display: flex; gap: 8px; padding: 8px; padding-bottom: max(8px, env(safe-area-inset-bottom)); background: #0a0a0a; border-top: 1px solid #222; flex-wrap: wrap; align-items: center; justify-content: center; }
+  footer button, footer select { min-height: 42px; }
+  .seg { display: flex; }
+  .seg button { border-radius: 0; margin-left: -1px; }
+  .seg button:first-child { border-radius: 6px 0 0 6px; }
+  .seg button:last-child { border-radius: 0 6px 6px 0; }
+  .seg button.on, button.on { border-color: var(--me); color: var(--me); background: #1a1a1a; position: relative; }
+  .brush { display: flex; align-items: center; gap: 4px; }
+  .brush.off { opacity: .35; }
+  .brush button { width: 42px; padding: 0; }
+  #bsize { min-width: 2.6em; text-align: center; font-size: 12px; }
+  #pattern { max-width: 44vw; }
+  body.watching #tools, body:not(.watching) #watchbar { display: none; }
+  #donut { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; background: #000; }
+  #donutBtn { padding: 2px 8px; }
+  body.donut #cv, body.donut #mini, body.donut #tools, body.donut #watchbar { display: none; }
+
+  /* ---- join screen ---- */
+  #join { position: fixed; inset: 0; background: rgba(0,0,0,.92); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 5; overflow: auto; }
+  #join .box { display: flex; flex-direction: column; gap: 14px; width: min(460px, 100%); text-align: center; margin: auto; }
+  #join h1 { margin: 0; letter-spacing: .12em; font-size: clamp(20px, 6vw, 32px); }
+  #join .blurb { color: var(--dim); margin: 0; }
+  #join input[type=text] { font-size: 18px; padding: 12px; text-align: center; }
+  #go { font-size: 18px; padding: 12px; border-color: var(--me); color: var(--me); }
+  #joinErr { color: var(--p1); min-height: 1.2em; margin: 0; }
+  #justWatch { background: none; border: 0; color: var(--dim); text-decoration: underline; }
+  .teams { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .teams button { padding: 10px 4px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; border-width: 2px; }
+  .teams button .sw { width: 28px; height: 28px; border-radius: 50%; }
+  .teams button small { color: var(--dim); font-size: 10px; }
+  .teams button.on { border-color: var(--c); color: var(--c); background: #1a1a1a; }
+  .colors { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+  .colors button { aspect-ratio: 1; padding: 0; border: 2px solid transparent; border-radius: 6px; }
+  .colors button.on { border-color: #fff; box-shadow: 0 0 0 2px #000 inset; }
+  .colors button:disabled { opacity: .15; }
+  .custom { display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--dim); font-size: 13px; }
+  .custom input { width: 54px; height: 36px; padding: 2px; }
+  @media (max-width: 420px) { .seg button { padding: 8px 9px; } footer { gap: 6px; } #board { width: 180px; } }
+</style>
+</head>
+<body class="watching">
+<div id="app">
+  <header id="hud">
+    <a class="home" href="/" aria-label="menu">◀</a>
+    <span class="title" id="title"></span>
+    <span class="who mine" id="myname"></span>
+    <span class="spacer"></span>
+    <span class="mine">cells <b id="mycells">0</b></span>
+    <span class="mine">kills <b id="mykills">0</b></span>
+    <span class="mine">rank <b id="rank">–</b></span>
+    <span class="mine">ink <b id="ink">0</b></span>
+    <span id="stats"></span>
+    <button id="donutBtn" title="donut view: the whole wrapping world on a donut you can spin">🍩</button>
+    <button id="boardBtn">scores</button>
+    <div class="ink mine"><div id="inkbar"></div></div>
+  </header>
+  <main id="view">
+    <canvas id="cv"></canvas>
+    <canvas id="mini" aria-label="world map: tap to move"></canvas>
+    <canvas id="donut" hidden aria-label="the world on a donut: drag to spin, scroll or pinch to zoom"></canvas>
+    <aside id="board" hidden><h3 id="boardTitle"></h3><table><tbody id="boardRows"></tbody></table></aside>
+    <div id="banner" hidden>The world is full. Wait for some cells to die before adding more.</div>
+    <div id="status"></div>
+    <div id="toast"></div>
+  </main>
+  <footer id="tools">
+    <div class="seg" id="modes"><button data-mode="draw" class="on">Draw</button><button data-mode="erase">Erase</button><button data-mode="move">Move</button></div>
+    <div class="brush" id="brush"><button id="bminus" aria-label="smaller brush">−</button><span id="bsize">1×1</span><button id="bplus" aria-label="bigger brush">+</button></div>
+    <select id="pattern" aria-label="pattern"></select>
+    <button id="rotate">⟳ 0°</button>
+    <button id="flip" aria-label="mirror pattern">⇋</button>
+    <button id="find">Find me</button>
+  </footer>
+  <footer id="watchbar">
+    <button id="follow">Follow the action</button>
+    <button id="joinBtn">Join the war</button>
+  </footer>
+</div>
+
+<div id="join" hidden>
+  <div class="box">
+    <h1 id="joinTitle"></h1>
+    <p class="blurb" id="joinBlurb"></p>
+    <div class="teams" id="teamPick" hidden></div>
+    <div id="colorPick" hidden>
+      <div class="colors" id="swatches"></div>
+      <p class="custom">or any colour <input type="color" id="custom" value="#ff3b3b" aria-label="custom colour"></p>
+    </div>
+    <input type="text" id="nick" maxlength="16" placeholder="your nickname" autocomplete="nickname" enterkeyhint="go" autocapitalize="words">
+    <button id="go">Join</button>
+    <p id="joinErr"></p>
+    <button id="justWatch">just watch</button>
+  </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script type="module">
+import { CHUNK, WORLD, WORLD_CHUNKS, OVERVIEW, SUM, BLOCK, KILLED, INK_MAX, ZOOM_MIN, DETAIL_MAX_CHUNKS, MODES, TEAMS, colorProblem, hexToRgb, wrap } from '/shared/mmo.js';
+import { LIBRARY, BRUSH_MAX, patternCells } from '/shared/life.js';
+import { store, inflate } from '/common.js';
+import { createDonut } from '/donut.js';
+
+const $ = id => document.getElementById(id);
+const mode = location.pathname.split('/')[2];
+const tokenKey = `bl:mmo:${mode}`;
+let watching = true, me = null; // me: { id, name, color, team }
+$('title').textContent = MODES[mode]?.title ?? '';
+document.title = `${MODES[mode]?.title ?? 'MMO'} · Life Is a Battlefield`;
+
+// ---------------- colours ----------------
+const EMPTY = 0xff0a0a0a, WHITE = 0xffffffff, UNKNOWN = 0xff777777;
+const toU32 = hex => { const [r, g, b] = hexToRgb(hex); return (0xff000000 | (b << 16) | (g << 8) | r) >>> 0; };
+const palette = new Map();
+if (mode === 'teams') TEAMS.forEach((t, i) => t && palette.set(i, toU32(t.color)));
+const colorU32 = v => v === 0 ? EMPTY : v === KILLED ? WHITE : palette.get(v) ?? UNKNOWN;
+let paletteSig = '';
+
+// ---------------- world data: overview (whole world, 1px = 8×8 cells) + detailed chunks in view ----------------
+const ov = document.createElement('canvas'); ov.width = ov.height = OVERVIEW;
+const ovCtx = ov.getContext('2d'), ovImg = ovCtx.createImageData(OVERVIEW, OVERVIEW), ovPx = new Uint32Array(ovImg.data.buffer);
+let lastOverview = null;
+function paintOverview() {
+  ovPx.fill(EMPTY);
+  const d = lastOverview; if (!d) return;
+  for (let o = 0; o + 2 + SUM * SUM <= d.length; o += 2 + SUM * SUM) {
+    const cx = d[o], cy = d[o + 1];
+    for (let by = 0; by < SUM; by++) for (let bx = 0; bx < SUM; bx++) {
+      const v = d[o + 2 + by * SUM + bx];
+      if (v) ovPx[(cy * SUM + by) * OVERVIEW + cx * SUM + bx] = colorU32(v);
+    }
+  }
+  ovCtx.putImageData(ovImg, 0, 0);
+  if (donutOn) donut.update(ov);
+}
+
+const cache = new Map(), pool = [];
+let detailRect = null, detailMode = false;
+function entry(key) {
+  let e = cache.get(key);
+  if (!e) {
+    e = pool.pop();
+    if (!e) {
+      const canvas = document.createElement('canvas'); canvas.width = canvas.height = CHUNK;
+      const ctx = canvas.getContext('2d'), img = ctx.createImageData(CHUNK, CHUNK);
+      e = { canvas, ctx, img, px: new Uint32Array(img.data.buffer), cells: new Uint16Array(CHUNK * CHUNK) };
+    }
+    e.cx = key % WORLD_CHUNKS; e.cy = Math.floor(key / WORLD_CHUNKS);
+    cache.set(key, e);
+  }
+  return e;
+}
+function paintEntry(e) { for (let i = 0; i < e.cells.length; i++) e.px[i] = colorU32(e.cells[i]); e.ctx.putImageData(e.img, 0, 0); }
+function cellAt(x, y) {
+  x = wrap(x); y = wrap(y);
+  const e = cache.get(Math.floor(y / CHUNK) * WORLD_CHUNKS + Math.floor(x / CHUNK));
+  return e ? e.cells[(y % CHUNK) * CHUNK + (x % CHUNK)] : 0;
+}
+
+// ---------------- network ----------------
+const socket = io('/mmo');
+let queue = Promise.resolve(); // apply messages in order even though decoding is async
+const enqueue = fn => { queue = queue.then(fn).catch(e => console.error(e)); };
+socket.on('overview', buf => enqueue(async () => { const raw = await inflate(buf); lastOverview = new Uint16Array(raw.buffer, 0, raw.byteLength >> 1); paintOverview(); }));
+socket.on('chunks', msg => enqueue(async () => {
+  const parts = [], dv = new DataView(msg.data);
+  for (let o = 0; o + 8 <= dv.byteLength;) {
+    const k = dv.getUint32(o, true), len = dv.getUint32(o + 4, true);
+    parts.push([k, new Uint8Array(msg.data, o + 8, len)]); o += 8 + len;
+  }
+  const decoded = await Promise.all(parts.map(([k, buf]) => inflate(buf).then(raw => [k, raw])));
+  detailRect = msg.rect;
+  const keep = new Set(msg.keys);
+  for (const [k, e] of cache) if (!keep.has(k)) { cache.delete(k); pool.push(e); }
+  for (const [k, raw] of decoded) {
+    if (!keep.has(k)) continue;
+    const e = entry(k);
+    e.cells.set(new Uint16Array(raw.buffer, raw.byteOffset, CHUNK * CHUNK));
+    paintEntry(e);
+  }
+}));
+let meta = null;
+socket.on('meta', m => {
+  meta = m;
+  $('stats').textContent = `gen ${m.gen} · ${m.gps} gen/s · ${m.online} online · ${m.pop.toLocaleString()} cells`;
+  $('banner').hidden = !m.full;
+  if (m.palette) {
+    const sig = JSON.stringify(m.palette);
+    if (sig !== paletteSig) {
+      paletteSig = sig;
+      for (const [id, hex] of m.palette) palette.set(id, toU32(hex));
+      if (me) palette.set(me.id, toU32(me.color));
+      for (const e of cache.values()) paintEntry(e);
+      paintOverview();
+    }
+  }
+  renderBoard();
+  if (follow && m.hot) flyTo(m.hot.x, m.hot.y, Math.min(view.w, 180));
+});
+socket.on('me', m => {
+  $('mycells').textContent = m.cells.toLocaleString();
+  $('mykills').textContent = m.kills.toLocaleString();
+  $('rank').textContent = m.rank ? `#${m.rank} / ${m.of}` : '–';
+  $('ink').textContent = m.ink;
+  $('inkbar').style.width = (m.ink / INK_MAX * 100) + '%';
+  inkNow = m.ink;
+});
+let inkNow = 0, lobby = null;
+
+socket.on('connect', () => {
+  $('status').textContent = '';
+  socket.emit('enter', { mode }, res => {
+    if (res?.error) { $('status').textContent = res.error; return; }
+    lobby = res.lobby;
+    sendView(true);
+    const token = store.get(tokenKey);
+    if (me || token) join({ token }, true);
+    else if (!new URLSearchParams(location.search).has('watch')) showJoin();
+  });
+});
+socket.on('disconnect', () => { $('status').textContent = 'connection lost, reconnecting…'; });
+
+function join(data, silent) {
+  socket.emit('join', data, res => {
+    if (res?.error) {
+      if (silent) { store.set(tokenKey, ''); me = null; if (!new URLSearchParams(location.search).has('watch')) showJoin(); }
+      else $('joinErr').textContent = res.error;
+      return;
+    }
+    const first = !me;
+    me = { id: res.id, name: res.name, color: res.color, team: res.team };
+    store.set(tokenKey, res.token);
+    if (mode === 'solo') palette.set(me.id, toU32(me.color));
+    document.documentElement.style.setProperty('--me', me.color);
+    $('myname').textContent = mode === 'teams' ? `${me.name} · ${TEAMS[me.team].name}` : me.name;
+    setWatching(false);
+    $('join').hidden = true;
+    if (first && res.start) flyTo(res.start.x, res.start.y, 64);
+  });
+}
+function setWatching(w) {
+  watching = w;
+  document.body.classList.toggle('watching', w);
+  if (w) setMode('move'); else { setMode('draw'); setFollow(false); }
+}
+
+// ---------------- join screen ----------------
+let pickTeam = 0, pickColor = '';
+function showJoin() {
+  $('join').hidden = false;
+  $('joinTitle').textContent = MODES[mode].title;
+  $('joinBlurb').textContent = MODES[mode].blurb;
+  $('nick').value = store.get('bl:name') || '';
+  $('joinErr').textContent = '';
+  socket.emit('lobby', null, l => { lobby = l; renderPickers(); });
+  renderPickers();
+}
+function renderPickers() {
+  if (mode === 'teams') {
+    $('teamPick').hidden = false;
+    const box = $('teamPick'); box.textContent = '';
+    for (let i = 1; i < TEAMS.length; i++) {
+      const t = TEAMS[i], info = lobby?.teams?.find(r => r.id === i);
+      const b = document.createElement('button');
+      b.style.setProperty('--c', t.color);
+      b.className = pickTeam === i ? 'on' : '';
+      b.innerHTML = '<span class="sw"></span><span class="tn"></span><small></small>';
+      b.querySelector('.sw').style.background = t.color;
+      b.querySelector('.tn').textContent = t.name;
+      b.querySelector('small').textContent = info ? `${info.online} online · ${info.cells.toLocaleString()}` : '';
+      b.onclick = () => { pickTeam = i; setMeColor(t.color); renderPickers(); };
+      box.append(b);
+    }
+  } else {
+    $('colorPick').hidden = false;
+    const box = $('swatches'), taken = lobby?.taken || [];
+    box.textContent = '';
+    for (let i = 0; i < 32; i++) {
+      // 32 hues; raise the lightness until the colour is bright enough for the board
+      let hex, l = i % 2 ? 58 : 50;
+      do hex = hslHex((i * 360 / 32 + 4) % 360, 95, l += 4); while (colorProblem(hex, []) && l < 90);
+      const b = document.createElement('button');
+      b.style.background = hex; b.title = hex;
+      b.disabled = !!colorProblem(hex, taken);
+      b.className = pickColor === hex ? 'on' : '';
+      b.onclick = () => { pickColor = hex; $('custom').value = hex; setMeColor(hex); checkColor(); renderPickers(); };
+      box.append(b);
+    }
+  }
+}
+function checkColor() { const p = colorProblem(pickColor, lobby?.taken || []); $('joinErr').textContent = pickColor && p ? p : ''; return !p; }
+$('custom').addEventListener('input', e => { pickColor = e.target.value; setMeColor(pickColor); checkColor(); renderPickers(); });
+function setMeColor(c) { document.documentElement.style.setProperty('--me', c); }
+function hslHex(h, s, l) {
+  s /= 100; l /= 100;
+  const f = n => { const k = (n + h / 30) % 12, a = s * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); };
+  return `#${f(0)}${f(8)}${f(4)}`;
+}
+$('go').onclick = () => {
+  const name = $('nick').value.trim();
+  store.set('bl:name', name);
+  if (mode === 'teams' && !pickTeam) return $('joinErr').textContent = 'Pick a team.';
+  if (mode === 'solo' && (!pickColor || !checkColor())) return $('joinErr').textContent ||= 'Pick a colour.';
+  join(mode === 'teams' ? { name, team: pickTeam } : { name, color: pickColor });
+};
+$('nick').addEventListener('keydown', e => { if (e.key === 'Enter') $('go').click(); });
+$('justWatch').onclick = () => { $('join').hidden = true; setWatching(true); };
+$('joinBtn').onclick = showJoin;
+
+// ---------------- leaderboard ----------------
+$('board').hidden = innerWidth < 800;
+$('boardBtn').onclick = () => { $('board').hidden = !$('board').hidden; };
+
+// ---------------- donut view (switch on/off with 🍩, or open the page with ?donut) ----------------
+let donut = null, donutOn = false;
+function setDonut(on) {
+  if (on && !donut) {
+    try { donut = createDonut($('donut')); } catch (e) { console.error(e); }
+    if (!donut) { toast('Your browser can\'t show the donut (no WebGL)'); return; }
+  }
+  donutOn = on;
+  document.body.classList.toggle('donut', on); $('donut').hidden = !on; $('donutBtn').classList.toggle('on', on);
+  store.set('bl:donut', on ? '1' : '');
+  if (on) { donut.update(ov); donut.start(); socket.emit('view', null); lastViewSig = 'donut'; }
+  else { donut?.stop(); sendView(true); }
+}
+$('donutBtn').onclick = () => setDonut(!donutOn);
+function renderBoard() {
+  if (!meta) return;
+  $('boardTitle').textContent = mode === 'teams' ? 'TEAMS' : 'TOP PLAYERS';
+  const rows = $('boardRows'); rows.textContent = '';
+  const hdr = rows.insertRow(); hdr.className = 'hdr';
+  for (const t of ['', mode === 'teams' ? 'team' : 'player', 'cells', 'kills']) hdr.insertCell().textContent = t;
+  meta.board.forEach((r, i) => {
+    const tr = rows.insertRow();
+    const mine = me && (mode === 'teams' ? r.id === me.team : r.id === me.id);
+    tr.className = (mine ? 'me ' : '') + (mode === 'solo' && !r.online ? 'off' : '');
+    tr.insertCell().textContent = i + 1;
+    const nm = tr.insertCell(); nm.className = 'nm';
+    const sw = document.createElement('span'); sw.className = 'sw'; sw.style.background = r.color;
+    nm.append(sw, mode === 'teams' ? `${r.name} (${r.online})` : r.name);
+    const c = tr.insertCell(); c.className = 'n'; c.textContent = r.cells.toLocaleString();
+    const k = tr.insertCell(); k.className = 'n'; k.textContent = r.kills.toLocaleString();
+  });
+}
+
+// ---------------- view ----------------
+const view = { cx: WORLD / 2, cy: WORLD / 2, w: 400 };
+let cw = 1, ch = 1, dpr = 1, fly = null, follow = false;
+const scale = () => cw / view.w, viewH = () => ch / scale();
+function clampView() {
+  view.w = Math.max(ZOOM_MIN, Math.min(WORLD, view.w));
+  view.cx = wrapF(view.cx); view.cy = wrapF(view.cy); // the world wraps around: keep the camera on the main copy
+}
+// world wrap helpers: wrapF folds a (fractional) coordinate into [0, WORLD), near() the shortest way around for a distance,
+// nearCopy() shifts a world coordinate to the copy of it that is closest to `ref` (what's on screen)
+function wrapF(v) { return ((v % WORLD) + WORLD) % WORLD; }
+const near = d => d - Math.round(d / WORLD) * WORLD;
+const nearCopy = (v, ref) => ref + near(v - ref);
+const screenToWorld = (px, py) => ({ x: view.cx + (px - cw / 2) / scale(), y: view.cy + (py - ch / 2) / scale() });
+let viewTimer = null, viewPending = false, lastViewSig = '';
+function sendView(force) {
+  if (donutOn) return; // the donut only needs the overview
+  if (viewTimer && !force) { viewPending = true; return; } // throttled: send the latest view when the timer ends
+  viewTimer = setTimeout(() => { viewTimer = null; if (viewPending) { viewPending = false; sendView(); } }, 100);
+  const vw = view.w, vh = viewH();
+  const x0 = view.cx - vw / 2, y0 = view.cy - vh / 2, x1 = view.cx + vw / 2, y1 = view.cy + vh / 2; // may stick out past the seam
+  const n = (Math.floor(x1 / CHUNK) - Math.floor(x0 / CHUNK) + 1) * (Math.floor(y1 / CHUNK) - Math.floor(y0 / CHUNK) + 1);
+  detailMode = n <= DETAIL_MAX_CHUNKS;
+  const sig = detailMode ? [x0, y0, x1, y1].map(v => Math.floor(v / CHUNK)).join() : 'overview';
+  if (sig === lastViewSig && !force) return;
+  lastViewSig = sig;
+  socket.emit('view', detailMode ? { x0, y0, x1, y1 } : null);
+}
+function viewChanged() { clampView(); sendView(); }
+function flyTo(x, y, w) { fly = { x, y, w: w ?? view.w }; }
+function setFollow(on) { follow = on; $('follow').classList.toggle('on', on); if (on && meta?.hot) flyTo(meta.hot.x, meta.hot.y, Math.min(view.w, 180)); }
+$('follow').onclick = () => setFollow(!follow);
+const userMoved = () => { fly = null; if (follow) setFollow(false); };
+
+// ---------------- tools ----------------
+let mode_ = 'move', brush = 1, pattern = '', rot = 0, flip = false;
+for (const b of document.querySelectorAll('#modes button')) b.addEventListener('click', () => setMode(b.dataset.mode));
+function setMode(m) { mode_ = m; document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.mode === m)); updateTools(); }
+function setBrush(b) { brush = Math.max(1, Math.min(BRUSH_MAX, b)); $('bsize').textContent = `${brush}×${brush}`; }
+$('bminus').onclick = () => setBrush(brush - 1);
+$('bplus').onclick = () => setBrush(brush + 1);
+const sel = $('pattern');
+sel.add(new Option('Free draw', ''));
+for (const [k, p] of Object.entries(LIBRARY)) sel.add(new Option(p.name, k));
+sel.addEventListener('change', () => { pattern = sel.value; if (pattern) setMode('draw'); sel.blur(); updateTools(); });
+function rotate() { rot = (rot + 1) & 3; $('rotate').textContent = `⟳ ${rot * 90}°`; }
+$('rotate').onclick = rotate;
+$('flip').onclick = () => { flip = !flip; $('flip').classList.toggle('on', flip); };
+$('find').onclick = () => socket.emit('locate', null, pos => pos ? flyTo(pos.x, pos.y, Math.min(view.w, 96)) : toast('You have no cells yet'));
+function updateTools() { $('brush').classList.toggle('off', !!pattern && mode_ === 'draw'); $('rotate').disabled = $('flip').disabled = !pattern; }
+updateTools();
+let toastTimer = 0;
+function toast(text) { $('toast').textContent = text; $('toast').classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), 1600); }
+
+function sendPaint(pts, erase) {
+  if (watching) return;
+  pts = pts.map(([x, y]) => [wrap(x), wrap(y)]);
+  if (pts.length) socket.emit('paint', { pts, brush, erase });
+}
+function sendStamp(c) {
+  if (watching) return;
+  socket.emit('stamp', { pattern, rot, flip, x: wrap(c.x), y: wrap(c.y) }, res => { if (res?.error) toast(res.error); });
+}
+
+// ---------------- input ----------------
+const cv = $('cv'), ctx = cv.getContext('2d');
+const pointers = new Map();
+let gesture = null, ghost = null, hover = null;
+const local = e => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+const cellOf = pt => { const w = screenToWorld(pt.x, pt.y); return { x: Math.floor(w.x), y: Math.floor(w.y) }; };
+const ghostAt = (pt, e) => cellOf(e.pointerType === 'touch' ? { x: pt.x, y: pt.y - 56 } : pt);
+function line(a, b) {
+  if (Math.abs(b.x - a.x) > 100 || Math.abs(b.y - a.y) > 100) return [[b.x, b.y]];
+  const pts = [], dx = Math.abs(b.x - a.x), dy = -Math.abs(b.y - a.y), sx = a.x < b.x ? 1 : -1, sy = a.y < b.y ? 1 : -1;
+  let x = a.x, y = a.y, err = dx + dy;
+  while (x !== b.x || y !== b.y) { const e2 = 2 * err; if (e2 >= dy) { err += dy; x += sx; } if (e2 <= dx) { err += dx; y += sy; } pts.push([x, y]); }
+  return pts;
+}
+function startPinch() {
+  const [a, b] = [...pointers.values()], mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  gesture = { type: 'pinch', dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), w: view.w, world: screenToWorld(mid.x, mid.y) };
+  ghost = null; userMoved();
+}
+function updatePinch() {
+  const pts = [...pointers.values()]; if (pts.length < 2) return;
+  const [a, b] = pts, mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  view.w = gesture.w * gesture.dist / Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)); clampView();
+  const s = scale();
+  view.cx = gesture.world.x - (mid.x - cw / 2) / s; view.cy = gesture.world.y - (mid.y - ch / 2) / s;
+  viewChanged();
+}
+function zoomAt(pt, f) {
+  const wp = screenToWorld(pt.x, pt.y);
+  view.w *= f; clampView();
+  const s = scale();
+  view.cx = wp.x - (pt.x - cw / 2) / s; view.cy = wp.y - (pt.y - ch / 2) / s;
+  userMoved(); viewChanged();
+}
+cv.addEventListener('contextmenu', e => e.preventDefault());
+cv.addEventListener('pointerdown', e => {
+  e.preventDefault(); cv.setPointerCapture(e.pointerId);
+  const pt = local(e); pointers.set(e.pointerId, pt);
+  if (pointers.size === 2) return startPinch();
+  if (pointers.size > 2) return;
+  const tool = watching ? 'move' : e.button === 2 ? 'erase' : e.button === 1 ? 'move' : mode_;
+  if (tool === 'move') { gesture = { type: 'pan', last: pt }; userMoved(); }
+  else if (tool === 'draw' && pattern) { gesture = { type: 'stamp' }; ghost = ghostAt(pt, e); }
+  else {
+    const c = cellOf(pt);
+    gesture = { type: 'paint', erase: tool === 'erase', last: c, pending: e.pointerType === 'touch' };
+    if (!gesture.pending) sendPaint([[c.x, c.y]], gesture.erase);
+  }
+});
+cv.addEventListener('pointermove', e => {
+  const pt = local(e);
+  if (pointers.has(e.pointerId)) pointers.set(e.pointerId, pt);
+  hover = e.pointerType === 'mouse' ? pt : null;
+  if (!gesture) { if (e.pointerType === 'mouse') ghost = !watching && pattern && mode_ === 'draw' ? ghostAt(pt, e) : null; return; }
+  if (gesture.type === 'pinch') updatePinch();
+  else if (gesture.type === 'pan') {
+    const s = scale();
+    view.cx -= (pt.x - gesture.last.x) / s; view.cy -= (pt.y - gesture.last.y) / s;
+    gesture.last = pt; viewChanged();
+  } else if (gesture.type === 'paint') {
+    const c = cellOf(pt), pts = [];
+    if (gesture.pending) { pts.push([gesture.last.x, gesture.last.y]); gesture.pending = false; }
+    if (c.x !== gesture.last.x || c.y !== gesture.last.y) { pts.push(...line(gesture.last, c)); gesture.last = c; }
+    sendPaint(pts, gesture.erase);
+  } else if (gesture.type === 'stamp') ghost = ghostAt(pt, e);
+});
+function endPointer(e) {
+  if (!pointers.has(e.pointerId)) return;
+  pointers.delete(e.pointerId);
+  if (e.type === 'pointerup' && gesture) {
+    if (gesture.type === 'stamp' && ghost) sendStamp(ghost);
+    else if (gesture.type === 'paint' && gesture.pending) sendPaint([[gesture.last.x, gesture.last.y]], gesture.erase);
+  }
+  if (!pointers.size) gesture = null;
+  else if (gesture?.type === 'pinch' || gesture?.type === 'stamp') gesture = { type: 'none' };
+  if (e.pointerType !== 'mouse') ghost = null;
+}
+cv.addEventListener('pointerup', endPointer);
+cv.addEventListener('pointercancel', endPointer);
+cv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !gesture) { hover = null; ghost = null; } });
+cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(local(e), Math.exp(e.deltaY * 0.0015)); }, { passive: false });
+addEventListener('keydown', e => {
+  if (e.target.closest?.('input, select') || !$('join').hidden) return;
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key, step = Math.max(1, view.w / 10);
+  const mv = { w: [0, -1], ArrowUp: [0, -1], s: [0, 1], ArrowDown: [0, 1], a: [-1, 0], ArrowLeft: [-1, 0], d: [1, 0], ArrowRight: [1, 0] }[k];
+  if (mv) { view.cx += mv[0] * step; view.cy += mv[1] * step; userMoved(); viewChanged(); e.preventDefault(); }
+  else if (k === '+' || k === '=') zoomAt({ x: cw / 2, y: ch / 2 }, 0.8);
+  else if (k === '-') zoomAt({ x: cw / 2, y: ch / 2 }, 1.25);
+  else if (watching) return;
+  else if (k === 'q' || k === 'r') { if (pattern) rotate(); }
+  else if (k === 'f') $('flip').click();
+  else if (k === '1') setMode('draw'); else if (k === '2') setMode('erase'); else if (k === '3') setMode('move');
+});
+
+// minimap: tap / drag to jump
+const mini = $('mini'), mctx = mini.getContext('2d');
+let ms = 150;
+function miniMove(e) { const r = mini.getBoundingClientRect(); view.cx = (e.clientX - r.left) / r.width * WORLD; view.cy = (e.clientY - r.top) / r.height * WORLD; userMoved(); viewChanged(); }
+mini.addEventListener('pointerdown', e => { e.preventDefault(); mini.setPointerCapture(e.pointerId); miniMove(e); });
+mini.addEventListener('pointermove', e => { if (mini.hasPointerCapture(e.pointerId)) miniMove(e); });
+
+// ---------------- render ----------------
+const view$ = $('view');
+new ResizeObserver(() => {
+  dpr = devicePixelRatio || 1; cw = view$.clientWidth || 1; ch = view$.clientHeight || 1;
+  cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
+  ms = Math.round(Math.min(160, cw * 0.32));
+  mini.style.width = mini.style.height = ms + 'px';
+  mini.width = mini.height = Math.round(ms * dpr);
+  viewChanged();
+}).observe(view$);
+
+// draw `img` (covering the whole world at `cellsPerPx` cells per pixel), cropped to what's on screen
+function drawWorldImage(img, imgSize, cellsPerPx, left, top, s) {
+  const vw = view.w, vh = viewH();
+  const sx0 = Math.max(0, Math.floor(left / cellsPerPx)), sy0 = Math.max(0, Math.floor(top / cellsPerPx));
+  const sx1 = Math.min(imgSize, Math.ceil((left + vw) / cellsPerPx)), sy1 = Math.min(imgSize, Math.ceil((top + vh) / cellsPerPx));
+  if (sx1 <= sx0 || sy1 <= sy0) return;
+  ctx.drawImage(img, sx0, sy0, sx1 - sx0, sy1 - sy0, (sx0 * cellsPerPx - left) * s, (sy0 * cellsPerPx - top) * s, (sx1 - sx0) * cellsPerPx * s, (sy1 - sy0) * cellsPerPx * s);
+}
+let lastT = performance.now();
+function draw(t) {
+  const dt = Math.min(0.1, (t - lastT) / 1000); lastT = t;
+  if (donutOn) { requestAnimationFrame(draw); return; }
+  if (fly) { // smooth camera moves (find me / follow / start)
+    const k = 1 - Math.exp(-dt * 4);
+    const fx = near(fly.x - view.cx), fy = near(fly.y - view.cy); // the short way around
+    view.cx += fx * k; view.cy += fy * k; view.w += (fly.w - view.w) * k;
+    if (Math.hypot(fx * (1 - k), fy * (1 - k)) < 0.5 && Math.abs(fly.w - view.w) < 0.5) fly = null;
+    viewChanged();
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cw, ch);
+  const s = scale(), vw = view.w, vh = viewH(), left = view.cx - vw / 2, top = view.cy - vh / 2;
+  ctx.imageSmoothingEnabled = false;
+  for (const oy of [-WORLD, 0, WORLD]) for (const ox of [-WORLD, 0, WORLD]) drawWorldImage(ov, OVERVIEW, BLOCK, left - ox, top - oy, s); // tiled: the world wraps
+  if (detailMode && detailRect) {
+    const [cx0, cy0, cx1, cy1] = detailRect;
+    const X = x => Math.round((x - left) * s), Y = y => Math.round((y - top) * s);
+    const rx = nearCopy(cx0 * CHUNK, left), ry = nearCopy(cy0 * CHUNK, top); // the rect may be from before the camera wrapped
+    ctx.fillStyle = '#0a0a0a';
+    ctx.fillRect(X(rx), Y(ry), X(rx + (cx1 - cx0 + 1) * CHUNK) - X(rx), Y(ry + (cy1 - cy0 + 1) * CHUNK) - Y(ry));
+    for (const e of cache.values()) {
+      const x0 = nearCopy(e.cx * CHUNK + CHUNK / 2, view.cx) - CHUNK / 2, y0 = nearCopy(e.cy * CHUNK + CHUNK / 2, view.cy) - CHUNK / 2;
+      if (x0 > left + vw || y0 > top + vh || x0 + CHUNK < left || y0 + CHUNK < top) continue;
+      ctx.drawImage(e.canvas, X(x0), Y(y0), X(x0 + CHUNK) - X(x0), Y(y0 + CHUNK) - Y(y0));
+    }
+  }
+  if (s >= 7) {
+    ctx.strokeStyle = 'rgba(255,255,255,.07)'; ctx.lineWidth = 1; ctx.beginPath();
+    for (let x = Math.ceil(left); x < left + vw; x++) { const px = Math.round((x - left) * s) + .5; ctx.moveTo(px, 0); ctx.lineTo(px, ch); }
+    for (let y = Math.ceil(top); y < top + vh; y++) { const py = Math.round((y - top) * s) + .5; ctx.moveTo(0, py); ctx.lineTo(cw, py); }
+    ctx.stroke();
+  }
+
+  // the seam where the world wraps around: same red line as the old world edge, life just carries on across it
+  ctx.strokeStyle = '#a33'; ctx.lineWidth = 2; ctx.beginPath();
+  for (const k of [-1, 0, 1]) {
+    const px = Math.round((nearCopy(0, view.cx) + k * WORLD - left) * s), py = Math.round((nearCopy(0, view.cy) + k * WORLD - top) * s);
+    if (px >= 0 && px <= cw) { ctx.moveTo(px, 0); ctx.lineTo(px, ch); }
+    if (py >= 0 && py <= ch) { ctx.moveTo(0, py); ctx.lineTo(cw, py); }
+  }
+  ctx.stroke();
+
+  if (!watching && ghost && pattern && mode_ === 'draw') {
+    const cells = patternCells(pattern, rot, flip, ghost.x, ghost.y);
+    const cost = cells.filter(([x, y]) => cellAt(x, y) === 0).length;
+    ctx.globalAlpha = .6; ctx.fillStyle = inkNow >= cost ? me.color : '#888';
+    const d = s > 3 ? s - 1 : s;
+    for (const [x, y] of cells) ctx.fillRect((x - left) * s, (y - top) * s, d, d);
+    ctx.globalAlpha = 1;
+  } else if (!watching && hover && !gesture && mode_ !== 'move') {
+    const c = cellOf(hover), r0 = -Math.floor((brush - 1) / 2);
+    ctx.strokeStyle = mode_ === 'erase' ? '#fff' : me.color; ctx.lineWidth = 1;
+    ctx.strokeRect((c.x + r0 - left) * s, (c.y + r0 - top) * s, brush * s, brush * s);
+  }
+
+  // minimap
+  mctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  mctx.imageSmoothingEnabled = false;
+  mctx.drawImage(ov, 0, 0, ms, ms);
+  const m = ms / WORLD;
+  mctx.strokeStyle = '#fff'; mctx.lineWidth = 1;
+  const ml = wrapF(left) * m, mt = wrapF(top) * m; // the view rect wraps around the minimap's edges too
+  for (const oy of [0, -ms]) for (const ox of [0, -ms]) mctx.strokeRect(ml + ox, mt + oy, Math.max(2, vw * m), Math.max(2, vh * m));
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+if (new URLSearchParams(location.search).has('donut') || store.get('bl:donut')) setDonut(true); // last: needs everything above
+</script>
+</body>
+</html>

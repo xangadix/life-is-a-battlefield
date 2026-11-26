@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Life Is a Battlefield · Controller</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/common.css">
+<style>
+  html, body { overflow: hidden; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  #app { position: fixed; inset: 0; display: flex; flex-direction: column; }
+
+  #hud { display: flex; align-items: center; gap: 4px 14px; padding: 8px 12px 6px; padding-top: max(8px, env(safe-area-inset-top)); font-size: 12px; background: #0a0a0a; border-bottom: 2px solid var(--me); flex-wrap: wrap; }
+  #hud .who { color: var(--me); font-weight: bold; font-size: 15px; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45vw; }
+  #hud b { color: #fff; }
+  #timer { color: #fff; font-size: 14px; }
+  .ink { flex-basis: 100%; height: 5px; background: #222; }
+  #inkbar { height: 100%; width: 100%; background: var(--me); transition: width .15s; }
+
+  #view { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+  #cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #mini { position: absolute; top: 8px; right: 8px; border: 1px solid #555; border-radius: 3px; opacity: .85; touch-action: none; cursor: crosshair; }
+  #msg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; text-align: center; padding: 16px; text-shadow: 0 2px 12px #000, 0 0 4px #000; }
+  #msgBig { font-size: clamp(32px, 11vw, 72px); font-weight: bold; color: #fff; }
+  #msgSmall { color: #ccc; font-size: 14px; }
+  #toast { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); background: #222; border: 1px solid #444; padding: 6px 12px; border-radius: 6px; opacity: 0; transition: opacity .2s; pointer-events: none; white-space: nowrap; font-size: 13px; }
+  #toast.show { opacity: 1; }
+
+  #tools { display: flex; gap: 8px; padding: 8px; padding-bottom: max(8px, env(safe-area-inset-bottom)); background: #0a0a0a; border-top: 1px solid #222; flex-wrap: wrap; align-items: center; justify-content: center; }
+  #tools button, #tools select { min-height: 42px; }
+  .seg { display: flex; }
+  .seg button { border-radius: 0; margin-left: -1px; }
+  .seg button:first-child { border-radius: 6px 0 0 6px; }
+  .seg button:last-child { border-radius: 0 6px 6px 0; }
+  .seg button.on { border-color: var(--me); color: var(--me); background: #1a1a1a; position: relative; }
+  .brush { display: flex; align-items: center; gap: 4px; }
+  .brush.off { opacity: .35; }
+  .brush button { width: 42px; padding: 0; }
+  #bsize { min-width: 2.6em; text-align: center; font-size: 12px; }
+  #pattern { max-width: 48vw; }
+
+  #join { position: fixed; inset: 0; background: #000; display: flex; align-items: center; justify-content: center; padding: 24px; z-index: 5; }
+  #join form, #join .box { display: flex; flex-direction: column; gap: 14px; width: min(340px, 100%); text-align: center; }
+  #join h1 { margin: 0 0 8px; letter-spacing: .12em; }
+  #join .me { color: var(--me); }
+  #join input { font-size: 18px; padding: 12px; text-align: center; }
+  #join button { font-size: 18px; padding: 12px; border-color: var(--me); color: var(--me); }
+  #err { color: var(--p1); min-height: 1.2em; margin: 0; }
+  @media (max-width: 420px) { .seg button { padding: 8px 9px; } #tools { gap: 6px; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <header id="hud">
+    <span class="who" id="name">Player</span>
+    <span>cells <b id="cells">0</b></span>
+    <span>kills <b id="kills">0</b></span>
+    <span>ink <b id="ink">0</b></span>
+    <span id="timer"></span>
+    <div class="ink"><div id="inkbar"></div></div>
+  </header>
+  <main id="view">
+    <canvas id="cv"></canvas>
+    <canvas id="mini" aria-label="map: tap to move your view"></canvas>
+    <div id="msg"><div id="msgBig"></div><div id="msgSmall"></div></div>
+    <div id="toast"></div>
+  </main>
+  <footer id="tools">
+    <div class="seg" id="modes"><button data-mode="draw" class="on">Draw</button><button data-mode="erase">Erase</button><button data-mode="move">Move</button></div>
+    <div class="brush" id="brush"><button id="bminus" aria-label="smaller brush">−</button><span id="bsize">1×1</span><button id="bplus" aria-label="bigger brush">+</button></div>
+    <select id="pattern" aria-label="pattern"></select>
+    <button id="rotate">⟳ 0°</button>
+  </footer>
+</div>
+
+<div id="join">
+  <form id="joinForm">
+    <h1><span class="red">BATTLE</span> <span class="green">LIFE</span></h1>
+    <p>You are <b class="me" id="role">Player</b><br>room <b id="room"></b></p>
+    <input id="nick" maxlength="16" placeholder="your nickname" autocomplete="nickname" enterkeyhint="go" autocapitalize="words">
+    <button type="submit">Join the battle</button>
+    <p id="err"></p>
+  </form>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script type="module">
+import { W, H, COLORS, LIBRARY, INK_MAX, BRUSH_MAX, ZOOM_MIN, ZOOM_MAX, patternCells, mod } from '/shared/life.js';
+import { Board, fmtTime, store } from '/common.js';
+
+const $ = id => document.getElementById(id);
+const [, , rawCode, rawSlot] = location.pathname.split('/');
+const code = (rawCode || '').toUpperCase(), slot = Number(rawSlot);
+const other = 3 - slot, mirror = slot === 2, me = COLORS[slot];
+document.documentElement.style.setProperty('--me', me);
+$('room').textContent = code;
+$('role').textContent = `Player ${slot} (${slot === 1 ? 'red' : 'green'})`;
+document.title = `Life Is a Battlefield · P${slot} · ${code}`;
+
+function fatal(text) {
+  $('join').hidden = false;
+  $('join').innerHTML = '<div class="box"><h1><span class="red">BATTLE</span> <span class="green">LIFE</span></h1><p id="fatalMsg"></p><a href="/">Back to the menu</a></div>';
+  $('fatalMsg').textContent = text;
+  socket?.disconnect();
+}
+let socket = null;
+if (slot !== 1 && slot !== 2) throw fatal('This link is not valid.');
+
+// ---------------- state ----------------
+const board = new Board();
+const tokenKey = `bl:token:${code}:${slot}`;
+let meta = null, joined = false, gotZone = false, online = false;
+let myName = store.get('bl:name') || '';
+let mode = 'draw', brush = 1, pattern = '', rot = 0;
+const view = { cx: (slot === 1 ? 0.15 : 0.85) * W, cy: H / 2, w: 40 }; // centre + width of my zone, in cells
+let cw = 1, ch = 1, dpr = 1;
+
+const scale = () => cw / view.w;   // CSS px per cell
+const viewH = () => ch / scale();
+function clampView() {
+  const maxW = Math.min(ZOOM_MAX, W, H * cw / ch);
+  view.w = Math.max(ZOOM_MIN, Math.min(maxW, view.w));
+  view.cx = mod(view.cx, W); view.cy = mod(view.cy, H);
+}
+const screenToWorld = (px, py) => ({ x: view.cx + (px - cw / 2) / scale(), y: view.cy + (py - ch / 2) / scale() });
+
+// ---------------- network ----------------
+socket = io();
+function join() {
+  socket.emit('join', { room: code, slot, name: myName, token: store.get(tokenKey) }, res => {
+    if (res?.fatal) return fatal(res.error);
+    if (res?.error) return showJoin(res.error);
+    store.set(tokenKey, res.token);
+    joined = true;
+    $('join').hidden = true;
+    if (!gotZone && res.zone) { view.cx = res.zone.x + res.zone.w / 2; view.cy = res.zone.y + res.zone.h / 2; view.w = res.zone.w; gotZone = true; }
+    clampView(); sendZone();
+  });
+}
+function showJoin(err = '') { $('join').hidden = false; $('err').textContent = err; $('nick').value = myName; }
+socket.on('connect', () => { online = true; if (joined || store.get(tokenKey)) join(); else showJoin(); renderMsg(); });
+socket.on('disconnect', () => { online = false; renderMsg(); });
+socket.on('frame', (m, buf) => { setMeta(m); board.push(buf); });
+socket.on('meta', setMeta);
+socket.on('kicked', () => { joined = false; fatal('You opened this player on another device or tab.'); });
+$('joinForm').addEventListener('submit', e => {
+  e.preventDefault();
+  myName = $('nick').value.trim();
+  store.set('bl:name', myName);
+  $('nick').blur();
+  join();
+});
+
+let zoneTimer = null;
+function sendZone() {
+  if (!joined) return;
+  socket.emit('zone', { x: view.cx - view.w / 2, y: view.cy - viewH() / 2, w: view.w, h: viewH() });
+}
+function zoneChanged() { if (!zoneTimer) zoneTimer = setTimeout(() => { zoneTimer = null; sendZone(); }, 66); }
+
+const running = () => meta?.state === 'running';
+function sendPaint(pts, erase) {
+  if (!running() || !pts.length) return;
+  socket.emit('paint', { pts: pts.map(([x, y]) => [mod(x, W), mod(y, H)]), brush, erase });
+}
+function sendStamp(c) {
+  if (!running()) return toast('Wait for the game to run');
+  socket.emit('stamp', { pattern, rot, x: mod(c.x, W), y: mod(c.y, H) }, res => { if (res?.error) toast(res.error); });
+}
+
+let toastTimer = 0;
+function toast(text) {
+  $('toast').textContent = text; $('toast').classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('show'), 1600);
+}
+
+function setMeta(m) {
+  meta = m;
+  const p = m.players[slot];
+  $('name').textContent = p.name || `Player ${slot}`;
+  $('cells').textContent = p.count;
+  $('kills').textContent = p.kills;
+  $('ink').textContent = p.ink;
+  $('inkbar').style.width = (p.ink / INK_MAX * 100) + '%';
+  $('timer').textContent = m.timeLeft == null ? '' : fmtTime(m.timeLeft);
+  renderMsg();
+}
+function renderMsg() {
+  let big = '', small = '', color = '#fff';
+  if (!online) small = 'connection lost, reconnecting…';
+  else if (meta) {
+    const opp = meta.players[other], oppName = opp.name || `Player ${other}`;
+    if (meta.state === 'waiting') { big = 'Waiting…'; small = 'the battle starts when the other player joins'; }
+    else if (meta.state === 'countdown') { big = String(meta.countdown); small = meta.gen ? 'resuming' : 'get ready'; }
+    else if (meta.state === 'paused') { big = 'Paused'; small = opp.connected ? '' : `${oppName} disconnected`; }
+    else if (meta.state === 'over') {
+      big = meta.winner === slot ? 'You win!' : meta.winner ? 'You lose' : 'Draw';
+      color = meta.winner ? COLORS[meta.winner] : '#fff';
+      small = `${meta.players[slot].count} vs ${opp.count} cells`;
+    }
+  }
+  $('msgBig').textContent = big; $('msgBig').style.color = color; $('msgSmall').textContent = small;
+}
+
+// ---------------- tools ----------------
+for (const b of document.querySelectorAll('#modes button')) b.addEventListener('click', () => setMode(b.dataset.mode));
+function setMode(m) {
+  mode = m;
+  document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+  updateTools();
+}
+function setBrush(b) { brush = Math.max(1, Math.min(BRUSH_MAX, b)); $('bsize').textContent = `${brush}×${brush}`; }
+$('bminus').onclick = () => setBrush(brush - 1);
+$('bplus').onclick = () => setBrush(brush + 1);
+const sel = $('pattern');
+sel.add(new Option('Free draw', ''));
+for (const [k, p] of Object.entries(LIBRARY)) sel.add(new Option(p.name, k));
+sel.addEventListener('change', () => { pattern = sel.value; if (pattern) setMode('draw'); sel.blur(); updateTools(); });
+function rotate() { rot = (rot + 1) & 3; $('rotate').textContent = `⟳ ${rot * 90}°`; }
+$('rotate').onclick = rotate;
+function updateTools() {
+  $('brush').classList.toggle('off', !!pattern && mode === 'draw');
+  $('rotate').disabled = !pattern;
+}
+updateTools();
+
+// ---------------- input on the field ----------------
+const cv = $('cv'), ctx = cv.getContext('2d');
+const pointers = new Map();
+let gesture = null;  // { type: 'paint' | 'pan' | 'pinch' | 'stamp' | 'none', ... }
+let ghost = null;    // pattern preview position (cell, unwrapped)
+let hover = null;    // mouse position (CSS px) for the brush outline
+
+const local = e => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+const cellAt = pt => { const w = screenToWorld(pt.x, pt.y); return { x: Math.floor(w.x), y: Math.floor(w.y) }; };
+// on touch, show the pattern a bit above the finger so it isn't hidden underneath
+const ghostAt = (pt, e) => cellAt(e.pointerType === 'touch' ? { x: pt.x, y: pt.y - 56 } : pt);
+
+function line(a, b) { // cells from a (exclusive) to b (inclusive)
+  if (Math.abs(b.x - a.x) > 100 || Math.abs(b.y - a.y) > 100) return [[b.x, b.y]];
+  const pts = [], dx = Math.abs(b.x - a.x), dy = -Math.abs(b.y - a.y), sx = a.x < b.x ? 1 : -1, sy = a.y < b.y ? 1 : -1;
+  let x = a.x, y = a.y, err = dx + dy;
+  while (x !== b.x || y !== b.y) {
+    const e2 = 2 * err;
+    if (e2 >= dy) { err += dy; x += sx; }
+    if (e2 <= dx) { err += dx; y += sy; }
+    pts.push([x, y]);
+  }
+  return pts;
+}
+
+function startPinch() {
+  const [a, b] = [...pointers.values()];
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  gesture = { type: 'pinch', dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), w: view.w, world: screenToWorld(mid.x, mid.y) };
+  ghost = null;
+}
+function updatePinch() {
+  const pts = [...pointers.values()];
+  if (pts.length < 2) return;
+  const [a, b] = pts, mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  view.w = gesture.w * gesture.dist / Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+  clampView();
+  const s = scale();
+  view.cx = gesture.world.x - (mid.x - cw / 2) / s;
+  view.cy = gesture.world.y - (mid.y - ch / 2) / s;
+  clampView(); zoneChanged();
+}
+function zoomAt(pt, factor) {
+  const wp = screenToWorld(pt.x, pt.y);
+  view.w *= factor; clampView();
+  const s = scale();
+  view.cx = wp.x - (pt.x - cw / 2) / s; view.cy = wp.y - (pt.y - ch / 2) / s;
+  clampView(); zoneChanged();
+}
+
+cv.addEventListener('contextmenu', e => e.preventDefault());
+cv.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  cv.setPointerCapture(e.pointerId);
+  const pt = local(e);
+  pointers.set(e.pointerId, pt);
+  if (pointers.size === 2) return startPinch();   // two fingers: always pan + zoom
+  if (pointers.size > 2) return;
+  const tool = e.button === 2 ? 'erase' : e.button === 1 ? 'move' : mode;
+  if (tool === 'move') gesture = { type: 'pan', last: pt };
+  else if (tool === 'draw' && pattern) { gesture = { type: 'stamp' }; ghost = ghostAt(pt, e); }
+  else {
+    const c = cellAt(pt);
+    // on touch, wait for movement/lift before painting so a 2-finger pinch doesn't leave a dot
+    gesture = { type: 'paint', erase: tool === 'erase', last: c, pending: e.pointerType === 'touch' };
+    if (!gesture.pending) sendPaint([[c.x, c.y]], gesture.erase);
+  }
+});
+cv.addEventListener('pointermove', e => {
+  const pt = local(e);
+  if (pointers.has(e.pointerId)) pointers.set(e.pointerId, pt);
+  hover = e.pointerType === 'mouse' ? pt : null;
+  if (!gesture) { if (e.pointerType === 'mouse') ghost = pattern && mode === 'draw' ? ghostAt(pt, e) : null; return; }
+  if (gesture.type === 'pinch') updatePinch();
+  else if (gesture.type === 'pan') {
+    const s = scale();
+    view.cx -= (pt.x - gesture.last.x) / s; view.cy -= (pt.y - gesture.last.y) / s;
+    gesture.last = pt; clampView(); zoneChanged();
+  } else if (gesture.type === 'paint') {
+    const c = cellAt(pt), pts = [];
+    if (gesture.pending) { pts.push([gesture.last.x, gesture.last.y]); gesture.pending = false; }
+    if (c.x !== gesture.last.x || c.y !== gesture.last.y) { pts.push(...line(gesture.last, c)); gesture.last = c; }
+    sendPaint(pts, gesture.erase);
+  } else if (gesture.type === 'stamp') ghost = ghostAt(pt, e);
+});
+function endPointer(e) {
+  if (!pointers.has(e.pointerId)) return;
+  pointers.delete(e.pointerId);
+  if (e.type === 'pointerup' && gesture) {
+    if (gesture.type === 'stamp' && ghost) sendStamp(ghost);
+    else if (gesture.type === 'paint' && gesture.pending) sendPaint([[gesture.last.x, gesture.last.y]], gesture.erase);
+  }
+  if (!pointers.size) gesture = null;
+  else if (gesture?.type === 'pinch' || gesture?.type === 'stamp') gesture = { type: 'none' }; // ignore the leftover finger
+  if (e.pointerType !== 'mouse') ghost = null;
+}
+cv.addEventListener('pointerup', endPointer);
+cv.addEventListener('pointercancel', endPointer);
+cv.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !gesture) { hover = null; ghost = null; } });
+cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(local(e), Math.exp(e.deltaY * 0.0015)); }, { passive: false });
+
+addEventListener('keydown', e => {
+  if (e.target.closest?.('input, select')) return;
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key, step = Math.max(1, view.w / 10);
+  const mv = { w: [0, -1], ArrowUp: [0, -1], s: [0, 1], ArrowDown: [0, 1], a: [-1, 0], ArrowLeft: [-1, 0], d: [1, 0], ArrowRight: [1, 0] }[k];
+  if (mv) { view.cx += mv[0] * step; view.cy += mv[1] * step; clampView(); zoneChanged(); e.preventDefault(); }
+  else if (k === 'q' || k === 'r') { if (pattern) rotate(); }
+  else if (k === '+' || k === '=') zoomAt({ x: cw / 2, y: ch / 2 }, 0.8);
+  else if (k === '-') zoomAt({ x: cw / 2, y: ch / 2 }, 1.25);
+  else if (k === '1') setMode('draw'); else if (k === '2') setMode('erase'); else if (k === '3') setMode('move');
+});
+
+// ---------------- minimap: tap / drag to move your view ----------------
+const mini = $('mini'), mctx = mini.getContext('2d');
+let mw = 160, mh = 90;
+function miniMove(e) {
+  const r = mini.getBoundingClientRect();
+  view.cx = (e.clientX - r.left) / r.width * W; view.cy = (e.clientY - r.top) / r.height * H;
+  clampView(); zoneChanged();
+}
+mini.addEventListener('pointerdown', e => { e.preventDefault(); mini.setPointerCapture(e.pointerId); miniMove(e); });
+mini.addEventListener('pointermove', e => { if (mini.hasPointerCapture(e.pointerId)) miniMove(e); });
+
+// ---------------- render ----------------
+const view$ = $('view');
+new ResizeObserver(() => {
+  dpr = devicePixelRatio || 1; cw = view$.clientWidth || 1; ch = view$.clientHeight || 1;
+  cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
+  mw = Math.round(Math.min(180, cw * 0.36)); mh = Math.round(mw * H / W);
+  mini.style.width = mw + 'px'; mini.style.height = mh + 'px';
+  mini.width = Math.round(mw * dpr); mini.height = Math.round(mh * dpr);
+  clampView(); zoneChanged();
+}).observe(view$);
+
+// strokes a world rect (which may wrap around the field edges) in a view whose top-left is (left, top), at s px per cell
+function wrappedRects(c, x, y, w, h, left, top, vw, vh, s) {
+  for (let rx = x + W * Math.floor((left - x - w) / W); rx < left + vw; rx += W)
+    for (let ry = y + H * Math.floor((top - y - h) / H); ry < top + vh; ry += H)
+      c.strokeRect((rx - left) * s, (ry - top) * s, w * s, h * s);
+}
+
+function draw() {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cw, ch);
+  const s = scale(), vw = view.w, vh = viewH(), left = view.cx - vw / 2, top = view.cy - vh / 2;
+
+  // field, tiled so the wrap-around is seamless
+  ctx.imageSmoothingEnabled = false;
+  for (let tx = Math.floor(left / W); tx * W < left + vw; tx++)
+    for (let ty = Math.floor(top / H); ty * H < top + vh; ty++) {
+      const ox = tx * W, oy = ty * H;
+      const sx0 = Math.max(0, Math.floor(left - ox)), sx1 = Math.min(W, Math.ceil(left + vw - ox));
+      const sy0 = Math.max(0, Math.floor(top - oy)), sy1 = Math.min(H, Math.ceil(top + vh - oy));
+      if (sx1 > sx0 && sy1 > sy0)
+        ctx.drawImage(board.canvas, sx0, sy0, sx1 - sx0, sy1 - sy0, (ox + sx0 - left) * s, (oy + sy0 - top) * s, (sx1 - sx0) * s, (sy1 - sy0) * s);
+    }
+
+  if (s >= 7) { // grid lines when zoomed in
+    ctx.strokeStyle = 'rgba(255,255,255,.07)'; ctx.lineWidth = 1; ctx.beginPath();
+    for (let x = Math.ceil(left); x < left + vw; x++) { const px = Math.round((x - left) * s) + .5; ctx.moveTo(px, 0); ctx.lineTo(px, ch); }
+    for (let y = Math.ceil(top); y < top + vh; y++) { const py = Math.round((y - top) * s) + .5; ctx.moveTo(0, py); ctx.lineTo(cw, py); }
+    ctx.stroke();
+  }
+
+  // opponent's view, if it overlaps ours
+  const opp = meta?.players[other];
+  if (opp?.connected) {
+    ctx.strokeStyle = COLORS[other]; ctx.globalAlpha = .5; ctx.lineWidth = 2; ctx.setLineDash([6, 6]);
+    wrappedRects(ctx, opp.zone.x, opp.zone.y, opp.zone.w, opp.zone.h, left, top, vw, vh, s);
+    ctx.setLineDash([]); ctx.globalAlpha = 1;
+  }
+
+  // pattern preview (grey if you can't afford it) or brush outline
+  if (ghost && pattern && mode === 'draw') {
+    const cells = patternCells(pattern, rot, mirror, ghost.x, ghost.y);
+    const cost = cells.filter(([x, y]) => board.cells[mod(y, H) * W + mod(x, W)] === 0).length;
+    ctx.globalAlpha = .6;
+    ctx.fillStyle = (meta?.players[slot].ink ?? 0) >= cost ? me : '#888';
+    const d = s > 3 ? s - 1 : s;
+    for (const [x, y] of cells) ctx.fillRect((x - left) * s, (y - top) * s, d, d);
+    ctx.globalAlpha = 1;
+  } else if (hover && !gesture && mode !== 'move') {
+    const c = cellAt(hover), r0 = -Math.floor((brush - 1) / 2);
+    ctx.strokeStyle = mode === 'erase' ? '#fff' : me; ctx.lineWidth = 1;
+    ctx.strokeRect((c.x + r0 - left) * s, (c.y + r0 - top) * s, brush * s, brush * s);
+  }
+
+  // minimap
+  mctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  mctx.imageSmoothingEnabled = false;
+  mctx.drawImage(board.canvas, 0, 0, mw, mh);
+  const ms = mw / W;
+  if (opp?.connected) { mctx.strokeStyle = COLORS[other]; mctx.globalAlpha = .6; mctx.lineWidth = 1; wrappedRects(mctx, opp.zone.x, opp.zone.y, opp.zone.w, opp.zone.h, 0, 0, W, H, ms); mctx.globalAlpha = 1; }
+  mctx.strokeStyle = me; mctx.lineWidth = 1.5;
+  wrappedRects(mctx, left, top, vw, vh, 0, 0, W, H, ms);
+
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>

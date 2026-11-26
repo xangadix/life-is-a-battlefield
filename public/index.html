@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000">
+<title>Life Is a Battlefield</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/common.css">
+<style>
+  body { overflow: hidden; }
+  #bg { position: fixed; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 2s; image-rendering: pixelated; }
+  body.menu #bg { opacity: .35; }
+
+  /* ---- intro quote ---- */
+  #intro { position: fixed; inset: 0; background: #000; display: flex; align-items: center; justify-content: center; padding: 24px; z-index: 2; cursor: pointer; transition: opacity .6s; }
+  #intro q { color: #fff; font-family: Georgia, 'Times New Roman', serif; font-style: italic; font-size: min(40px, 3.1vw); text-align: center; white-space: nowrap; line-height: 1.35; opacity: 0; quotes: '“' '”'; }
+  #intro.go q { animation: quote 6s ease-in-out forwards; }
+  @keyframes quote { 0% { opacity: 0; } 30% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
+  #intro.done { opacity: 0; pointer-events: none; }
+  #skip { position: absolute; bottom: max(16px, env(safe-area-inset-bottom)); left: 0; right: 0; text-align: center; color: #444; font-size: 12px; visibility: hidden; }
+  #intro.go #skip { visibility: visible; }
+  /* shown only when the browser needs a click before it may play sound */
+  #gate { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: #fff; letter-spacing: .4em; font-size: 14px; }
+  #gate span { animation: blink 2s ease-in-out infinite; }
+  #intro.gate #gate { display: flex; }
+  @keyframes blink { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
+
+  /* ---- menu ---- */
+  #menu { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 24px; padding: 24px; text-align: center; opacity: 0; transition: opacity 1.2s; pointer-events: none; overflow-y: auto; }
+  .modes { display: flex; gap: 20px; flex-wrap: wrap; justify-content: center; }
+  .mode { background: rgba(0,0,0,.8); border: 1px solid #333; border-radius: 8px; padding: 18px 20px; width: min(380px, 100%); display: flex; flex-direction: column; align-items: center; gap: 14px; }
+  .mode h2 { margin: 0; font-size: 16px; letter-spacing: .2em; color: #fff; }
+  .mode p { margin: 0; color: var(--dim); font-size: 13px; }
+  .world { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; border-top: 1px solid #222; padding-top: 12px; }
+  .world div { flex: 1; display: flex; flex-direction: column; }
+  .world small { color: var(--dim); font-size: 11px; }
+  .world a { text-decoration: none; }
+  .world .play { border: 2px solid #fff; color: #fff; padding: 8px 18px; letter-spacing: .2em; border-radius: 4px; }
+  .world .play:hover { background: #fff; color: #000; }
+  .world .watch { color: var(--dim); font-size: 12px; text-decoration: underline; }
+  body.menu #menu { opacity: 1; pointer-events: auto; }
+  h1 { margin: 0; font-size: clamp(14px, 5.2vw, 72px); letter-spacing: .1em; line-height: 1; white-space: nowrap; text-shadow: 0 0 24px rgba(0,0,0,.9); }
+  h1 .of { color: #aaa; }
+  .round { display: flex; flex-direction: column; gap: 8px; align-items: center; color: var(--dim); font-size: 13px; }
+  .seg { display: flex; }
+  .seg button { border-radius: 0; margin-left: -1px; min-width: 64px; }
+  .seg button:first-child { border-radius: 6px 0 0 6px; }
+  .seg button:last-child { border-radius: 0 6px 6px 0; }
+  .seg button.on { background: #222; border-color: #aaa; color: #fff; position: relative; }
+  #start { font-size: 22px; letter-spacing: .25em; padding: 16px 48px; background: #000; border: 2px solid #fff; color: #fff; border-radius: 4px; }
+  #start:hover { background: #fff; color: #000; }
+  #error { color: var(--p1); min-height: 1.2em; margin: 0; }
+  #sound { position: fixed; top: max(12px, env(safe-area-inset-top)); right: 12px; z-index: 1; background: rgba(0,0,0,.6); border: 1px solid #333; border-radius: 6px; color: #aaa; font-size: 18px; width: 40px; height: 40px; padding: 0; opacity: 0; pointer-events: none; transition: opacity 1.2s; }
+  body.menu.has-music #sound { opacity: 1; pointer-events: auto; }
+  #sound:hover { color: #fff; border-color: #aaa; }
+  details { max-width: 520px; font-size: 13px; color: #aaa; text-align: left; background: var(--panel); padding: 10px 14px; border-radius: 6px; }
+  summary { cursor: pointer; color: var(--fg); }
+  details li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<canvas id="bg"></canvas>
+
+<div id="intro">
+  <div id="gate"><span>CLICK TO ENTER</span></div>
+  <q>In the grim darkness of the infinite grid, there is only war</q>
+  <div id="skip">click or press any key to skip</div>
+</div>
+
+<audio id="music" src="/music/life_is_a_battlefield.mp3#t=36" preload="auto"></audio>
+<button id="sound" title="music on/off" aria-label="music on/off">♪</button>
+
+<main id="menu">
+  <h1><span class="green">LIFE</span> <span class="of">IS A</span> <span class="red">BATTLEFIELD</span></h1>
+  <div class="modes">
+    <section class="mode">
+      <h2>1 VS 1 DUEL</h2>
+      <p>Two phones, one big screen.</p>
+      <div class="round">round length
+        <div class="seg" id="round">
+          <button data-s="180">3 min</button><button data-s="300" class="on">5 min</button><button data-s="600">10 min</button><button data-s="0">endless</button>
+        </div>
+      </div>
+      <button id="start">NEW GAME</button>
+      <p id="error"></p>
+    </section>
+    <section class="mode">
+      <h2>MASSIVE MULTIPLAYER LIFE</h2>
+      <p>One huge world, everybody at once.</p>
+      <div class="world"><div><b>TEAM WAR</b><small id="st-teams">8 teams</small></div><a class="play" href="/mmo/teams">PLAY</a><a class="watch" href="/mmo/teams?watch">watch</a></div>
+      <div class="world"><div><b>FREE FOR ALL</b><small id="st-solo">your own colour</small></div><a class="play" href="/mmo/solo">PLAY</a><a class="watch" href="/mmo/solo?watch">watch</a></div>
+    </section>
+  </div>
+  <details>
+    <summary>How to play</summary>
+    <ul>
+      <li><b>Duel:</b> this screen becomes the <b>battlefield</b>. Two players scan a QR code with their phones and enter a nickname. The game starts when both are in.</li>
+      <li><b>Massive Multiplayer:</b> everyone joins the same 4096×4096 world from their own device. In Team War you join one of 8 colours; in Free for All your colour is yours alone. The world never resets.</li>
+      <li>On your phone you see your own zoomed-in part of the field. Paint cells or stamp patterns (gliders, ships, guns) there.</li>
+      <li>Normal Conway rules apply: a cell is born with 3 neighbours and survives with 2 or 3. A new cell takes the colour most of its parents have.</li>
+      <li><b>Combat:</b> a cell with 2 or more enemy neighbours, and more enemy than friendly neighbours, is killed.</li>
+      <li>Painting costs ink, and ink refills slowly. When time runs out, whoever has the most cells wins.</li>
+    </ul>
+  </details>
+</main>
+
+<script type="module">
+import { stepLife } from '/shared/life.js';
+import { store } from '/common.js';
+
+// ---- intro: (click to enter, if the browser wants one for sound) → quote fades in and out → menu ----
+const intro = document.getElementById('intro');
+let introDone = false, phase = 'check'; // check → (gate →) quote
+function startQuote() {
+  if (phase === 'quote') return;
+  phase = 'quote';
+  intro.classList.remove('gate'); intro.classList.add('go'); intro.title = 'click to skip';
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) setTimeout(showMenu, 2500);
+}
+function enter() { // a click/key: counts as the interaction that lets the browser play sound later
+  if (musicOn) { music.play().catch(() => {}); music.pause(); music.currentTime = MUSIC_START; } // unlocks audio (iOS too), silently
+  startQuote();
+}
+function showMenu() {
+  if (introDone) return;
+  introDone = true;
+  intro.classList.add('done');
+  document.body.classList.add('menu');
+  startBackground();
+  playMusic();
+}
+intro.querySelector('q').addEventListener('animationend', showMenu);
+const interact = () => phase === 'quote' ? showMenu() : enter();
+intro.addEventListener('pointerdown', interact);
+addEventListener('keydown', e => { if (!introDone) { e.preventDefault(); interact(); } });
+
+// ---- menu music: only on the menu (not during the quote; game pages have none) ----
+// starts with the menu, or at the first click/key if the browser blocks autoplay
+const music = document.getElementById('music'), soundBtn = document.getElementById('sound');
+let musicOn = store.get('music') !== 'off';
+const MUSIC_START = 36; // seconds: skip the long intro (also where it loops back to)
+music.volume = 0.6;
+music.addEventListener('ended', () => { music.currentTime = MUSIC_START; music.play().catch(() => {}); });
+music.addEventListener('canplay', () => document.body.classList.add('has-music'), { once: true }); // no mp3 → no button
+function showSound() { soundBtn.textContent = musicOn ? '♪' : '×'; soundBtn.style.textDecoration = musicOn ? '' : 'line-through'; }
+function playMusic() {
+  if (!musicOn || !introDone) return;
+  music.play().catch(() => { // autoplay blocked: try again on the first interaction
+    const retry = () => { removeEventListener('pointerdown', retry); removeEventListener('keydown', retry); playMusic(); };
+    addEventListener('pointerdown', retry); addEventListener('keydown', retry);
+  });
+}
+soundBtn.addEventListener('pointerdown', e => e.stopPropagation()); // don't trigger the autoplay retry
+soundBtn.addEventListener('click', () => {
+  musicOn = !musicOn; store.set('music', musicOn ? 'on' : 'off'); showSound();
+  if (musicOn) playMusic(); else music.pause();
+});
+showSound();
+
+// may we play sound without a click? (test silently) — if not, ask for one before the quote
+async function autoplayAllowed() {
+  music.volume = 0;
+  try {
+    await Promise.race([music.play(), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 1500))]);
+    return true;
+  } catch (e) { return e.name !== 'NotAllowedError'; } // missing file or slow network: don't block the intro
+  finally { if (!introDone) { music.pause(); music.currentTime = MUSIC_START; } music.volume = 0.6; } // (the menu may already be playing)
+}
+if (!musicOn) startQuote();
+else autoplayAllowed().then(ok => { if (phase !== 'check') return; if (ok) startQuote(); else { phase = 'gate'; intro.classList.add('gate'); } });
+
+// ---- menu ----
+let roundSeconds = 300;
+for (const b of document.querySelectorAll('#round button')) b.addEventListener('click', () => {
+  document.querySelectorAll('#round button').forEach(x => x.classList.toggle('on', x === b));
+  roundSeconds = +b.dataset.s;
+});
+document.getElementById('start').addEventListener('click', async e => {
+  const btn = e.currentTarget, err = document.getElementById('error');
+  btn.disabled = true; err.textContent = '';
+  try {
+    const res = await fetch('/api/games', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ roundSeconds }) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Could not create a game.');
+    location.href = `/game/${data.code}`;
+  } catch (ex) { err.textContent = ex.message; btn.disabled = false; }
+});
+
+// ---- live numbers for the persistent worlds ----
+async function worldStats() {
+  try {
+    const s = await (await fetch('/api/mmo')).json();
+    for (const m of ['teams', 'solo']) if (s[m]) document.getElementById('st-' + m).textContent = `${s[m].online} online · ${s[m].pop.toLocaleString()} cells alive`;
+  } catch { /* offline: keep the static text */ }
+}
+worldStats(); setInterval(worldStats, 5000);
+
+// ---- background: a small red vs green soup fighting it out ----
+function startBackground() {
+  const cv = document.getElementById('bg'), ctx = cv.getContext('2d');
+  const w = 160, h = 90;
+  cv.width = w; cv.height = h;
+  let grid = new Uint8Array(w * h), next = new Uint8Array(w * h);
+  const killed = new Uint8Array(w * h), kills = [0, 0, 0];
+  const img = ctx.createImageData(w, h), px = new Uint32Array(img.data.buffer);
+  const pal = [0xff000000, 0xff3b3bff, 0xff5aff39, 0xffffffff];
+  const seed = () => { for (let i = 0; i < grid.length; i++) grid[i] = Math.random() < 0.3 ? ((i % w) < w / 2 ? 1 : 2) : 0; };
+  seed();
+  let quiet = 0;
+  setInterval(() => {
+    const [c1, c2] = stepLife(grid, next, killed, w, h, kills);
+    [grid, next] = [next, grid];
+    for (let i = 0; i < px.length; i++) px[i] = pal[killed[i] ? 3 : grid[i]];
+    ctx.putImageData(img, 0, 0);
+    if (c1 + c2 < 200 || ++quiet > 600) { seed(); quiet = 0; }
+  }, 100);
+}
+</script>
+</body>
+</html>

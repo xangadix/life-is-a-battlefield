@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#000">
+<title>Life Is a Battlefield · Battlefield</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/common.css">
+<style>
+  body { overflow: hidden; }
+  #board { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+  #top { position: fixed; top: 0; left: 50%; transform: translateX(-50%); padding: 8px 16px; background: var(--panel); border-radius: 0 0 8px 8px; font-size: 13px; display: flex; gap: 16px; white-space: nowrap; }
+  #top b { color: #fff; }
+  #timer { font-size: 15px; color: #fff; }
+
+  .card { position: fixed; top: 12px; width: 230px; padding: 10px 12px; background: var(--panel); border-left: 3px solid var(--c); border-radius: 6px; font-size: 12px; line-height: 1.7; }
+  #card1 { left: 12px; }
+  #card2 { right: 12px; border-left: 0; border-right: 3px solid var(--c); text-align: right; }
+  .name { font-size: 15px; color: var(--c); font-weight: bold; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #555; margin: 0 6px; vertical-align: middle; }
+  .online .dot { background: var(--c); box-shadow: 0 0 8px var(--c); }
+  .st { color: var(--dim); }
+  .card b { color: #fff; }
+  .bar { height: 5px; background: #222; margin-top: 4px; }
+  .bar > div { height: 100%; background: var(--c); width: 100%; }
+  .card .join img { width: 120px; height: 120px; display: block; margin: 8px 0 4px; background: #fff; border-radius: 4px; }
+  #card2 .join img { margin-left: auto; }
+  a.link { color: var(--c); font-size: 11px; word-break: break-all; }
+  body[data-state=waiting] .card { display: none; }
+
+  #lobby { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(0,0,0,.75); gap: 22px; padding: 16px; text-align: center; overflow: auto; }
+  #lobby h1 { margin: 0; letter-spacing: .15em; font-size: clamp(22px, 4vw, 40px); }
+  #lobby .hint { color: var(--dim); margin: 0; }
+  .slots { display: flex; gap: 32px; flex-wrap: wrap; justify-content: center; }
+  .slot { background: var(--panel); border: 1px solid var(--line); border-top: 4px solid var(--c); border-radius: 8px; padding: 16px; width: min(300px, 80vw); }
+  .slot .name { font-size: 18px; }
+  .slot img { width: 100%; aspect-ratio: 1; background: #fff; border-radius: 6px; display: block; margin: 12px 0; transition: opacity .3s; }
+  .slot.online img { opacity: .15; }
+  .slot.online .st { color: var(--c); }
+  body:not([data-state=waiting]) #lobby { display: none; }
+
+  #msg { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; text-shadow: 0 2px 16px #000, 0 0 4px #000; text-align: center; padding: 16px; }
+  #msgBig { font-size: clamp(48px, 10vw, 130px); font-weight: bold; letter-spacing: .08em; color: #fff; }
+  #msgSmall { font-size: 18px; color: #ccc; }
+
+  #balance { position: fixed; bottom: 0; left: 0; right: 0; height: 6px; display: flex; background: #222; }
+  #balance .r { background: var(--p1); } #balance .g { background: var(--p2); }
+  #controls { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; align-items: center; background: var(--panel); padding: 6px; border-radius: 8px; opacity: .3; transition: opacity .2s; font-size: 13px; white-space: nowrap; }
+  #controls:hover, #controls:focus-within { opacity: 1; }
+  #controls a { padding: 0 8px; color: var(--dim); }
+  #gps { min-width: 6em; text-align: center; color: var(--dim); }
+
+  #fatal { position: fixed; inset: 0; background: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+  @media (max-width: 760px) {
+    .card { width: 42vw; font-size: 11px; }
+    #top { font-size: 11px; gap: 10px; top: auto; bottom: 60px; border-radius: 8px; }
+  }
+</style>
+</head>
+<body data-state="waiting">
+<canvas id="board"></canvas>
+
+<header id="top"><span>LIFE IS A BATTLEFIELD</span><span>room <b id="code"></b></span><span id="gen">gen 0</span><span id="timer"></span></header>
+
+<aside class="card p1" id="card1">
+  <div class="name"><span class="nm">Player 1</span><i class="dot"></i></div>
+  <div class="st"></div>
+  <div>cells <b class="cells">0</b> · kills <b class="kills">0</b></div>
+  <div>ink <b class="ink">0</b><div class="bar"><div></div></div></div>
+  <div class="join" hidden><img class="qr" alt="QR code to rejoin as player 1"><a class="link" target="_blank"></a></div>
+</aside>
+<aside class="card p2" id="card2">
+  <div class="name"><i class="dot"></i><span class="nm">Player 2</span></div>
+  <div class="st"></div>
+  <div>cells <b class="cells">0</b> · kills <b class="kills">0</b></div>
+  <div>ink <b class="ink">0</b><div class="bar"><div></div></div></div>
+  <div class="join" hidden><img class="qr" alt="QR code to rejoin as player 2"><a class="link" target="_blank"></a></div>
+</aside>
+
+<div id="msg"><div id="msgBig"></div><div id="msgSmall"></div></div>
+
+<section id="lobby">
+  <h1><span class="red">BATTLE</span> <span class="green">LIFE</span> · room <span id="code2"></span></h1>
+  <div class="slots">
+    <div class="slot p1" id="lobby1"><div class="name"><i class="dot"></i><span class="nm">PLAYER 1</span></div><img class="qr" alt="QR code for player 1"><div class="st">scan to join</div><a class="link" target="_blank"></a></div>
+    <div class="slot p2" id="lobby2"><div class="name"><i class="dot"></i><span class="nm">PLAYER 2</span></div><img class="qr" alt="QR code for player 2"><div class="st">scan to join</div><a class="link" target="_blank"></a></div>
+  </div>
+  <p class="hint">Scan with your phone, or open the link in another browser. The battle starts when both players are in.</p>
+</section>
+
+<div id="balance"><div class="r" style="width:50%"></div><div class="g" style="width:50%"></div></div>
+<nav id="controls">
+  <button id="pause">Pause</button><button id="restart">Restart</button>
+  <button id="slower" aria-label="slower">−</button><span id="gps"></span><button id="faster" aria-label="faster">+</button>
+  <a href="/">menu</a>
+</nav>
+
+<div id="fatal" hidden><p id="fatalMsg"></p><a href="/">Back to the menu</a></div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script type="module">
+import { W, H, COLORS, INK_MAX } from '/shared/life.js';
+import { Board, fmtTime } from '/common.js';
+
+const $ = id => document.getElementById(id);
+const code = (location.pathname.split('/')[2] || '').toUpperCase();
+$('code').textContent = $('code2').textContent = code;
+document.title = `Life Is a Battlefield · ${code}`;
+
+// links for the controllers: if this screen runs on localhost, use the LAN address so phones can reach it
+let base = location.origin;
+if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+  try { base = (await (await fetch('/api/info')).json()).publicUrl || base; } catch { /* keep origin */ }
+}
+for (const id of [1, 2]) {
+  const url = `${base}/play/${code}/${id}`;
+  for (const root of [$('lobby' + id), $('card' + id)]) {
+    root.querySelector('img.qr').src = '/qr.svg?data=' + encodeURIComponent(url);
+    const a = root.querySelector('a.link');
+    a.href = url; a.textContent = url.replace(/^https?:\/\//, '');
+  }
+}
+
+// ---- network ----
+const board = new Board();
+let meta = null;
+const socket = io();
+socket.on('connect', () => socket.emit('watch', { room: code }, res => { if (res?.error) fatal(res.error); }));
+socket.on('frame', (m, buf) => { setMeta(m); board.push(buf); });
+socket.on('meta', setMeta);
+socket.on('disconnect', () => { $('msgBig').textContent = ''; $('msgSmall').textContent = 'connection lost, reconnecting…'; });
+
+function fatal(text) { $('fatalMsg').textContent = text; $('fatal').hidden = false; socket.disconnect(); }
+const ctl = cmd => socket.emit('control', cmd);
+$('pause').onclick = () => ctl('pause');
+$('restart').onclick = () => ctl('restart');
+$('faster').onclick = () => ctl('faster');
+$('slower').onclick = () => ctl('slower');
+addEventListener('keydown', e => {
+  if (e.key === ' ') { ctl('pause'); e.preventDefault(); }
+  else if (e.key === 'r' || e.key === 'R') ctl('restart');
+  else if (e.key === ']') ctl('faster');
+  else if (e.key === '[') ctl('slower');
+});
+
+const nameOf = id => meta.players[id].name || `Player ${id}`;
+function setMeta(m) {
+  meta = m;
+  document.body.dataset.state = m.state;
+  $('gen').textContent = `gen ${m.gen}`;
+  $('timer').textContent = m.timeLeft == null ? '∞' : fmtTime(m.timeLeft);
+  $('gps').textContent = `${m.gps} gen/s`;
+  $('pause').textContent = m.state === 'paused' ? 'Resume' : 'Pause';
+  for (const id of [1, 2]) {
+    const p = m.players[id];
+    for (const root of [$('card' + id), $('lobby' + id)]) {
+      root.classList.toggle('online', p.connected);
+      root.querySelector('.nm').textContent = p.name || `PLAYER ${id}`;
+      root.querySelector('.st').textContent = p.connected ? 'ready' : p.name ? 'disconnected, scan to rejoin' : 'scan to join';
+    }
+    const card = $('card' + id);
+    card.querySelector('.cells').textContent = p.count;
+    card.querySelector('.kills').textContent = p.kills;
+    card.querySelector('.ink').textContent = p.ink;
+    card.querySelector('.bar > div').style.width = (p.ink / INK_MAX * 100) + '%';
+    card.querySelector('.join').hidden = p.connected;
+  }
+  const t = m.players[1].count + m.players[2].count;
+  document.querySelector('#balance .r').style.width = (t ? m.players[1].count / t * 100 : 50) + '%';
+  document.querySelector('#balance .g').style.width = (t ? m.players[2].count / t * 100 : 50) + '%';
+
+  let big = '', small = '', color = '#fff';
+  if (m.state === 'countdown') { big = String(m.countdown); small = m.gen ? 'resuming' : 'get ready'; }
+  else if (m.state === 'paused') {
+    big = 'PAUSED';
+    const gone = [1, 2].filter(id => !m.players[id].connected).map(nameOf);
+    small = gone.length ? `waiting for ${gone.join(' & ')} to reconnect` : 'press space to resume';
+  } else if (m.state === 'over') {
+    big = m.winner ? `${nameOf(m.winner).toUpperCase()} WINS` : 'DRAW';
+    color = m.winner ? COLORS[m.winner] : '#fff';
+    small = `${m.players[1].count} vs ${m.players[2].count} cells · press R for a rematch`;
+  }
+  $('msgBig').textContent = big; $('msgBig').style.color = color; $('msgSmall').textContent = small;
+}
+
+// ---- render: whole battlefield, letterboxed, with both players' view zones ----
+const cv = $('board'), ctx = cv.getContext('2d');
+function draw() {
+  const dpr = devicePixelRatio || 1, cw = innerWidth, ch = innerHeight;
+  if (cv.width !== Math.round(cw * dpr) || cv.height !== Math.round(ch * dpr)) { cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cw, ch);
+  const s = Math.min(cw / W, ch / H), bw = W * s, bh = H * s, bx = (cw - bw) / 2, by = (ch - bh) / 2;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(board.canvas, bx, by, bw, bh);
+  if (meta) {
+    ctx.save();
+    ctx.beginPath(); ctx.rect(bx, by, bw, bh); ctx.clip();
+    ctx.font = '12px ui-monospace, Menlo, monospace';
+    for (const id of [1, 2]) {
+      const p = meta.players[id], z = p.zone;
+      if (!p.connected) continue;
+      ctx.strokeStyle = ctx.fillStyle = COLORS[id];
+      ctx.lineWidth = 1.5;
+      for (const ox of [-W, 0, W]) for (const oy of [-H, 0, H]) { // zones wrap around the edges
+        const x = bx + (z.x + ox) * s, y = by + (z.y + oy) * s;
+        ctx.strokeRect(x, y, z.w * s, z.h * s);
+        ctx.fillText(p.name, x + 4, y + 14);
+      }
+    }
+    ctx.restore();
+  }
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>

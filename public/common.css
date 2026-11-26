@@ -1,0 +1,18 @@
+:root {
+  --bg: #000; --fg: #ddd; --dim: #888; --line: #333;
+  --p1: #ff3b3b; --p2: #39ff5a;
+  --panel: rgba(8, 8, 8, .8);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font-family: ui-monospace, Menlo, Consolas, monospace; }
+button, select, input { font: inherit; color: inherit; background: #111; border: 1px solid #444; border-radius: 6px; padding: 8px 12px; }
+button { cursor: pointer; }
+button:hover { border-color: #777; }
+button:active { background: #222; }
+button:disabled { opacity: .4; cursor: default; }
+a { color: inherit; }
+[hidden] { display: none !important; }
+.p1 { --c: var(--p1); }
+.p2 { --c: var(--p2); }
+.red { color: var(--p1); } .green { color: var(--p2); }
