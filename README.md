@@ -10,6 +10,12 @@ Conway's Game of Life as a war game, in two modes:
 
   Add `?watch` to either link to spectate. Spectators can pan around freely or use **Follow the action**.
 
+![The menu: Life Is a Battlefield, with the 1 vs 1 Duel and Massive Multiplayer Life](public/screenshots/menu.jpg)
+
+![A 1 vs 1 duel: the battlefield screen in the middle, the two players' controllers left and right](public/screenshots/battlemode.jpg)
+
+![Free for All in Massive Multiplayer Life, with four players fighting over the map](public/screenshots/screen_6.jpg)
+
 ## Run
 
 ```bash
