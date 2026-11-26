@@ -79,3 +79,4 @@ On a computer: left-drag to draw, right-drag to erase, scroll to zoom, WASD/arro
 | `test/mmo-world.js`, `test/mmo-smoke.js` | MMO simulation + network tests: `npm test` |
 
 The server runs the simulation. Each frame is 2 bits per cell, zlib-compressed (usually < 5 KB), sent at up to 30 fps to everyone in the room.
+# life-is-a-battlefield
